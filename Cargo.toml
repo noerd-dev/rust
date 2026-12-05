@@ -5,7 +5,17 @@ edition = "2024"
 rust-version = "1.99"
 description = "noerd for Laravel for Rust: the screen runtime, tenants, the YAML-driven lists and details behind the noerd Vue frontend."
 license = "MIT"
-publish = false
+repository = "https://github.com/noerd-dev/rust"
+readme = "README.md"
+keywords = ["noerd", "laravel", "inertia", "admin", "crud"]
+categories = ["web-programming"]
+
+# laravel-rust compiles its database layer only with a driver, so noerd picks one.
+[features]
+default = ["mysql"]
+mysql = ["laravel-rust/database-mysql"]
+postgres = ["laravel-rust/database-postgres"]
+sqlite = ["laravel-rust/database-sqlite"]
 
 [dependencies]
 laravel-rust = { version = "0.1", default-features = false, features = ["database", "inertia"] }
@@ -19,4 +29,3 @@ serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
 sha2 = "0.10"
 tracing = "0.1"
-
