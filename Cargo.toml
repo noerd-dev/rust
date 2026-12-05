@@ -1,6 +1,6 @@
 [package]
 name = "noerd"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 rust-version = "1.99"
 description = "noerd for Laravel for Rust: the screen runtime, tenants, the YAML-driven lists and details behind the noerd Vue frontend."
