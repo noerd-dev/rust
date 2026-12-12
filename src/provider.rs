@@ -4,6 +4,8 @@ use laravel::foundation::ServiceProvider;
 use crate::route;
 use crate::tenancy::{ensure_tenant_membership, noerd_authenticate, redirect_if_noerd_authenticated};
 
+laravel::db::migrations!(fn migrations = "database/migrations");
+
 /// Registers noerd with an application: its migrations, routes, translations and assets.
 ///
 /// The application keeps two things for itself: the session guard of
@@ -15,7 +17,7 @@ pub struct NoerdServiceProvider;
 impl ServiceProvider for NoerdServiceProvider {
     fn register(&self, app: &mut Registrar) {
         app.discover(env!("CARGO_CRATE_NAME"));
-        app.migrations().add(laravel::db::migrations!("database/migrations"));
+        app.migrations().add(migrations());
         app.routing().assets("noerd", laravel::embed!("public"));
 
         crate::app_config::add_root(concat!(env!("CARGO_MANIFEST_DIR"), "/app-configs"));
