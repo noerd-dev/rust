@@ -1,15 +1,15 @@
 use laravel::container::Registrar;
 use laravel::foundation::ServiceProvider;
-use laravel::http::middleware::PreventRequestForgery;
 
-use crate::screens::{self, Screens};
+use crate::route;
 use crate::tenancy::{ensure_tenant_membership, noerd_authenticate, redirect_if_noerd_authenticated};
 
-/// Registers noerd with an application: its migrations, screens, routes and assets.
+/// Registers noerd with an application: its migrations, routes, translations and assets.
 ///
 /// The application keeps two things for itself: the session guard of
 /// [`NoerdUser`](crate::NoerdUser) (`auth.session::<model::Users<noerd::NoerdUser>>()`)
-/// and [`shared_props`](crate::shared_props) in its `HandleInertiaRequests`.
+/// and [`shared_props`](crate::shared_props) / [`root_view`](crate::root_view)
+/// in its `HandleInertiaRequests`.
 pub struct NoerdServiceProvider;
 
 impl ServiceProvider for NoerdServiceProvider {
@@ -20,35 +20,30 @@ impl ServiceProvider for NoerdServiceProvider {
 
         crate::app_config::add_root(concat!(env!("CARGO_MANIFEST_DIR"), "/app-configs"));
         crate::i18n::add("de", include_str!("../resources/lang/de.json"));
-        crate::i18n::add("de", include_str!("../resources/modal/lang/de.json"));
 
-        crate::auth::register();
-        crate::shell::register();
-        crate::screens::register("noerd::noerd-relation-field", crate::fields::RelationField);
-        crate::screens::register("noerd::relation-box", crate::relation_box::RelationBox);
-        crate::setup::register();
+        app.routing().web(|router| {
+            route!(router, get, "noerd.brand.css", "/noerd/brand.css", crate::shared::brand_css);
 
-        app.routing().web(|route| {
-            route.middleware(redirect_if_noerd_authenticated).group(|route| {
-                Screens::new(route).page("noerd.login", crate::LOGIN_PATH, "noerd::auth.login");
+            router.middleware(redirect_if_noerd_authenticated).group(|router| {
+                route!(router, get, "noerd.login", "/noerd/login", crate::auth::login_page);
+                route!(router, post, "noerd.login.store", "/noerd/login", crate::auth::login);
+                route!(router, get, "noerd.password.request", "/noerd/forgot-password", crate::auth::forgot_password_page);
+                route!(router, post, "noerd.password.email", "/noerd/forgot-password", crate::auth::forgot_password);
+                route!(router, get, "noerd.password.reset", "/noerd/reset-password/{token}", crate::auth::reset_password_page);
+                route!(router, post, "noerd.password.update", "/noerd/reset-password", crate::auth::reset_password);
             });
 
-            route
-                .middleware(noerd_authenticate)
-                .middleware(ensure_tenant_membership)
-                .group(|route| {
-                    Screens::new(route).page("noerd-apps", crate::HOME_PATH, "noerd::noerd-apps");
-                    crate::setup::routes(route);
+            router.middleware(noerd_authenticate).group(|router| {
+                route!(router, post, "noerd.logout", "/noerd/logout", crate::auth::logout);
+                route!(router, get, "noerd.no-tenant", "/noerd/no-tenant", crate::home::no_tenant);
+            });
 
-                    route.get("/noerd/screen/{name}", screens::render_frame);
-                    route.post("/noerd/screen/{name}/_action/{method}", screens::run_frame_action);
-                    route.post("/noerd-modal/open", crate::modal::open);
-                    route.post("/noerd-modal/fullscreen", crate::modal::fullscreen);
-                });
-
-            route
-                .get("/noerd", async || laravel::http::Redirect::to(crate::HOME_PATH))
-                .without_middleware::<PreventRequestForgery>();
+            router.middleware(noerd_authenticate).middleware(ensure_tenant_membership).group(|router| {
+                route!(router, get, "noerd.apps", "/noerd/apps", crate::home::apps);
+                route!(router, post, "noerd.apps.open", "/noerd/apps/{app}", crate::home::open);
+                route!(router, post, "noerd.tenant.switch", "/noerd/tenant", crate::home::switch_tenant);
+                route!(router, post, "noerd.shell.state", "/noerd/shell/state", crate::home::shell_state);
+            });
         });
     }
 }

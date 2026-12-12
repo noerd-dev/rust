@@ -2,7 +2,7 @@ title: Country
 titleList: Countries
 key: COUNTRIES
 buttonList: New Country
-description: 'List of countries, maintained per tenant'
+description: 'List of countries'
 fields:
   - name: detailData.name
     label: Country Name

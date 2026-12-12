@@ -1,13 +1,11 @@
 title: Users
+# openRecords: page
 defaultSort:
   field: name
   direction: asc
-searchableColumns:
-  - name
-  - email
 actions:
   - label: Add User
-    modalRoute: noerd.user.detail
+    modalRoute: noerd.users.create
 disableSearch: false
 description: ''
 columns:

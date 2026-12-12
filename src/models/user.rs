@@ -27,14 +27,45 @@ pub struct NoerdUser {
 }
 
 impl NoerdUser {
-    /// The two letters of the avatar in the top bar.
+    /// The two letters of the avatar: the first letters of the first two
+    /// names, or the first two letters of a single name.
     pub fn initials(&self) -> String {
-        self.name
-            .split_whitespace()
-            .filter_map(|part| part.chars().next())
-            .take(2)
-            .flat_map(char::to_uppercase)
-            .collect()
+        let names: Vec<&str> = self.name.split(' ').collect();
+        let first: Vec<char> = names[0].chars().collect();
+        let mut initials: String = first.iter().take(1).collect();
+
+        match names.get(1) {
+            Some(second) => initials.extend(second.chars().take(1)),
+            None => initials.extend(first.iter().skip(1).take(1)),
+        }
+
+        if self.name.is_empty() {
+            initials = self.login_name().chars().take(2).collect();
+        }
+
+        initials.to_uppercase()
+    }
+
+    /// The e-mail address, else the username.
+    pub fn login_name(&self) -> String {
+        self.email.clone().or_else(|| self.username.clone()).unwrap_or_default()
+    }
+
+    /// The tenants the user may work in, by id: every tenant for a super admin.
+    pub async fn accessible_tenant_ids(&self) -> laravel::Result<Vec<i64>> {
+        if self.super_admin {
+            return db::table("tenants").order_by("id").pluck("id").await;
+        }
+
+        self.tenant_ids().await
+    }
+
+    pub async fn can_access_tenant(&self, tenant_id: i64) -> laravel::Result<bool> {
+        if self.super_admin {
+            return db::table("tenants").filter(col("id").eq(tenant_id)).exists().await;
+        }
+
+        self.is_member_of(tenant_id).await
     }
 
     /// The tenants the user is a member of, by id.

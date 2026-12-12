@@ -4,8 +4,6 @@
 
 use serde_json::Value;
 
-use crate::screens::Cx;
-
 /// The decimal and group separator of $locale.
 fn symbols(locale: &str) -> (char, char) {
     match locale.split(['-', '_']).next().unwrap_or("en") {
@@ -13,11 +11,6 @@ fn symbols(locale: &str) -> (char, char) {
         "fr" | "pl" | "cs" | "sv" | "fi" | "nb" | "ru" | "uk" => (',', '\u{202f}'),
         _ => ('.', ','),
     }
-}
-
-/// The reader's locale (`en`, `de`).
-pub fn locale(cx: &Cx) -> String {
-    crate::i18n::locale(&cx.session)
 }
 
 fn group(digits: &str, separator: char) -> String {

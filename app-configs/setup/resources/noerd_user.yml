@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=../../../resources/schemas/resource.schema.json
 plural: noerd_users
 label: user
-model: Noerd\Models\NoerdUser
 operations:
   - list
   - get
@@ -9,30 +8,20 @@ operations:
   - update
 access: admin
 tenantColumn: null
-ownsModel: false
-screens:
-  list: 'noerd::noerd-users-list'
-  detail: 'noerd::noerd-user-detail'
-eagerLoads:
-  - tenants
-  - latestLogin
 fields:
   name:
     type: string
     nullable: true
-    searchable: true
     sortable: true
     max: 255
   email:
     type: string
     nullable: true
-    searchable: true
     sortable: true
     max: 255
   username:
     type: string
     nullable: true
-    searchable: true
     sortable: true
     max: 64
   locale:
@@ -55,15 +44,9 @@ fields:
     type: mixed
     readOnly: true
     description: 'The profile of the account in the tenant the administrator works in: {badge, text}.'
-  latestLogin:
-    type: object
-    readOnly: true
-    fields:
-      created_at:
-        type: datetime
 filters:
   tenant_id:
     type: string
     nullable: true
 php:
-  logic: Noerd\Resources\Core\NoerdUserResource
+  resource: Noerd\Resources\Core\NoerdUserResource

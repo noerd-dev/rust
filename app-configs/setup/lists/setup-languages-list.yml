@@ -1,13 +1,11 @@
 title: Languages
+# openRecords: page
 defaultSort:
   field: sort_order
   direction: asc
-searchableColumns:
-  - name
-  - code
 actions:
   - label: New Language
-    modalRoute: noerd.setup-language.detail
+    modalRoute: noerd.setup-languages.create
 columns:
   - field: code
     label: Code
@@ -25,4 +23,6 @@ columns:
     actions:
       - label: Edit
         heroicon: pencil-square
-        modalRoute: noerd.setup-language.detail
+        modalRoute: noerd.setup-languages.edit
+        arguments:
+          modelId: $id

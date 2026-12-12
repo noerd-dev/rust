@@ -1,22 +1,47 @@
 title: User
 description: ''
+tabs:
+  - number: 1
+    label: General
+  - label: Password
+    modalRoute: noerd.user.password
+    arguments:
+      modelId: $modelId
+    requiresId: true
+actions:
+  - label: Delete Account
+    heroicon: trash
+    modalRoute: noerd.user.delete
+    arguments:
+      modelId: $modelId
 fields:
   - name: email
     label: Email
     type: email
+    colspan: 6
   - name: username
     label: Username
     type: text
+    colspan: 6
   - name: name
     label: Name
     type: text
+    colspan: 6
   - name: locale
     label: Language
     type: select
     optionsMethod: localeOptions
-    showIfNot: modelId
+    colspan: 3
   - name: format_locale
     label: Locale
     type: select
     optionsMethod: formatLocaleOptions
-    showIfNot: modelId
+    colspan: 3
+  - name: send_password_reset_mail
+    label: Send the user an email with a link to set their password (accounts with an e-mail address).
+    type: checkbox
+    colspan: 12
+  - name: memberships
+    label: 'Access to the following tenants:'
+    type: tenantAccess
+    colspan: 12

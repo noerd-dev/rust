@@ -1,5 +1,11 @@
 title: Tenant
 description: ''
+actions:
+  - label: Delete tenant
+    heroicon: trash
+    modalRoute: noerd.tenant.delete
+    arguments:
+      modelId: $modelId
 fields:
   - name: name
     label: Name

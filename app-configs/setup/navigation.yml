@@ -5,17 +5,17 @@
     - title: Administration
       navigations:
         - title: Tenants
-          route: noerd.tenants
+          route: noerd.tenants.index
           heroicon: building-office
           config: noerd.tenants.multiple
         - title: Apps
           route: noerd.tenant-apps
           heroicon: squares-2x2
         - title: Users
-          route: noerd.users
+          route: noerd.users.index
           heroicon: users
         - title: Languages
-          route: noerd.setup-languages
+          route: noerd.setup-languages.index
           heroicon: language
         - title: System Settings
           route: noerd.system-settings
