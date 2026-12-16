@@ -1,0 +1,15 @@
+title: Entry
+access: admin
+channels:
+  - screen
+  #- api
+  - mcp
+scopes:
+  - field: collection
+    optional: true
+fields:
+  - field: sort
+    label: Sort Order
+    type: number
+  - field: data
+    label: Values

@@ -1,27 +1,37 @@
 title: Users
-# openRecords: page
+description: ''
+access: admin
+channels:
+  - screen
+  #- api
+  #- mcp
+#openRecord:
+  #in: page # modal | page
 defaultSort:
   field: name
   direction: asc
 actions:
   - label: Add User
-    modalRoute: noerd.users.create
-disableSearch: false
-description: ''
+    route: noerd.users.create
+filters:
+  - field: tenant_id
+    label: Access
+    options:
+      picklist: noerdUserTenants
 columns:
   - field: email
     label: Email
   - field: name
+    recordTitle: true
     label: Name
   - field: profile_for_tenant
     label: Profile
     type: badgeWithText
-  - field: latestLogin.created_at
+  - field: last_login_at
     label: Last Login
     type: datetime
   - field: action
     actions:
       - label: Login as user
-        heroicon: user
-        action: loginAsUser
-        confirm: Do you really want to log in as this user?
+        icon: user
+        action: login_as_user

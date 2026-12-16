@@ -1,25 +1,30 @@
 title: Language
+access: admin
+channels:
+  - screen
+  #- api
+  - mcp
 fields:
-  - name: code
+  - field: code
     label: Code
     type: text
-    colspan: 3
+    span: 3
     required: true
-  - name: name
+  - field: name
     label: Name
     type: text
-    colspan: 6
+    span: 6
     required: true
-  - name: sort_order
+  - field: sort_order
     label: Sort Order
     type: number
-    colspan: 3
-  - name: is_active
+    span: 3
+  - field: is_active
     label: Active
     type: checkbox
     default: true
-    colspan: 6
-  - name: is_default
+    span: 6
+  - field: is_default
     label: Default
     type: checkbox
-    colspan: 6
+    span: 6

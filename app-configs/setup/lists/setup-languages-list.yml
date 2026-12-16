@@ -1,15 +1,22 @@
 title: Languages
-# openRecords: page
+access: admin
+channels:
+  - screen
+  #- api
+  - mcp
+#openRecord:
+  #in: page # modal | page
 defaultSort:
   field: sort_order
   direction: asc
 actions:
   - label: New Language
-    modalRoute: noerd.setup-languages.create
+    route: noerd.languages.create
 columns:
   - field: code
     label: Code
   - field: name
+    recordTitle: true
     label: Name
   - field: is_active
     label: Active
@@ -22,7 +29,7 @@ columns:
   - field: action
     actions:
       - label: Edit
-        heroicon: pencil-square
-        modalRoute: noerd.setup-languages.edit
+        icon: square-pen
+        route: noerd.languages.edit
         arguments:
           modelId: $id

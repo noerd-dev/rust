@@ -1,5 +1,11 @@
 title: Tenants
-# openRecords: page
+access: admin
+channels:
+  - screen
+  #- api
+  #- mcp
+#openRecord:
+  #in: page # modal | page
 defaultSort:
   field: name
   direction: asc

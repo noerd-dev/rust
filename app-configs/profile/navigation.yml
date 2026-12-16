@@ -1,19 +1,16 @@
-- title: Profile
-  name: profile
-  route: noerd.profile
-  blockMenus:
-    - title: My Account
-      navigations:
-        - title: Profile and Password
-          route: noerd.profile
-          heroicon: user-circle
-        - title: Language and Locale
-          route: noerd.profile.language
-          heroicon: language
-        - title: Tenant Access
-          route: noerd.profile.tenants
-          heroicon: building-office
-          config: noerd.tenants.multiple
-        - title: Delete Account
-          route: noerd.profile.delete
-          heroicon: trash
+blocks:
+  - title: My Account
+    entries:
+      - title: Profile and Password
+        route: noerd.profile
+        icon: circle-user
+      - title: Language and Locale
+        route: noerd.profile.language
+        icon: languages
+      - title: Tenant Access
+        route: noerd.profile.tenants
+        icon: building
+        showIfFeature: multipleTenants
+      - title: Delete Account
+        route: noerd.profile.delete
+        icon: trash

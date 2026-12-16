@@ -1,0 +1,28 @@
+title: System Settings
+access: admin
+channels:
+  - screen
+  - mcp
+  #- agent
+fields:
+  - field: currency
+    label: Currency
+    type: select
+    options:
+      picklist: currencies
+    required: true
+    helpText: Currency for the tenant
+  - field: locale
+    label: Default Locale
+    type: select
+    options:
+      picklist: formatLocales
+    required: true
+    helpText: Number and date format for documents (PDFs, receipts, e-mails) and the preset for new users
+  - field: default_language
+    label: Default Language
+    type: select
+    options:
+      picklist: userLanguages
+    required: true
+    helpText: Interface language preselected for new users

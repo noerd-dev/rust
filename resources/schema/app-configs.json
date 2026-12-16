@@ -1,0 +1,2133 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://noerd.dev/schema/app-configs.json",
+    "title": "noerd app-configs",
+    "$defs": {
+        "channels": {
+            "type": "array",
+            "items": {
+                "enum": [
+                    "screen",
+                    "api",
+                    "mcp",
+                    "agent"
+                ]
+            },
+            "description": "Screens, REST API, MCP and AI agents."
+        },
+        "arguments": {
+            "description": "Parameters of the route: values, `$modelId`, `${field}` of the row or `$record.{field}`.",
+            "type": "object",
+            "additionalProperties": true
+        },
+        "condition": {
+            "description": "A field that must hold something, or a field and the value it must have.",
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "object",
+                    "description": "A field and its value.",
+                    "properties": {
+                        "field": {
+                            "type": "string",
+                            "description": "The field."
+                        },
+                        "value": {
+                            "description": "The value it must have.",
+                            "type": [
+                                "string",
+                                "integer",
+                                "number",
+                                "boolean",
+                                "null"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "field"
+                    ],
+                    "additionalProperties": false
+                }
+            ]
+        },
+        "count": {
+            "description": "Where a number is read: a lookup, or the rows of a resource.",
+            "anyOf": [
+                {
+                    "type": "object",
+                    "description": "The answer of a lookup.",
+                    "properties": {
+                        "lookup": {
+                            "type": "string",
+                            "description": "A lookup of the resource."
+                        },
+                        "arguments": {
+                            "$ref": "#/$defs/arguments"
+                        }
+                    },
+                    "required": [
+                        "lookup"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "description": "The number of rows.",
+                    "properties": {
+                        "resource": {
+                            "type": "string",
+                            "description": "Key of the resource."
+                        },
+                        "filters": {
+                            "$ref": "#/$defs/arguments"
+                        }
+                    },
+                    "required": [
+                        "resource"
+                    ],
+                    "additionalProperties": false
+                }
+            ]
+        },
+        "field": {
+            "type": "object",
+            "description": "One entry of a form.",
+            "properties": {
+                "field": {
+                    "type": "string",
+                    "description": "The field of the record: a column, `{relation}.{column}` or `custom_attributes.{key}`."
+                },
+                "label": {
+                    "type": "string",
+                    "description": "Label (translation key)."
+                },
+                "type": {
+                    "type": "string",
+                    "description": "The field type; `text` when left out."
+                },
+                "span": {
+                    "type": "integer",
+                    "description": "Width in columns of the twelve-column grid.",
+                    "minimum": 1,
+                    "maximum": 12
+                },
+                "tab": {
+                    "type": "integer",
+                    "description": "Number of the tab panel the field stands on.",
+                    "minimum": 1
+                },
+                "required": {
+                    "type": "boolean",
+                    "description": "An answer is needed, on every channel."
+                },
+                "readOnly": {
+                    "type": "boolean",
+                    "description": "Shown, never changed, on every channel."
+                },
+                "default": {
+                    "description": "The value a new record starts with; dates may be relative (`today`, `+14 days`)."
+                },
+                "placeholder": {
+                    "type": "string",
+                    "description": "Text of the empty input, or of the empty choice."
+                },
+                "allowOther": {
+                    "type": "boolean",
+                    "description": "The options are proposals: a value besides them is accepted."
+                },
+                "helpText": {
+                    "type": "string",
+                    "description": "Explanation behind the question mark."
+                },
+                "options": {
+                    "description": "The choices: rows, a registered picklist, or the entries of a setup collection.",
+                    "anyOf": [
+                        {
+                            "type": "array",
+                            "items": {
+                                "anyOf": [
+                                    {
+                                        "type": [
+                                            "string",
+                                            "integer",
+                                            "number"
+                                        ]
+                                    },
+                                    {
+                                        "type": "object",
+                                        "description": "One choice.",
+                                        "properties": {
+                                            "value": {
+                                                "description": "The stored value.",
+                                                "type": [
+                                                    "string",
+                                                    "integer",
+                                                    "number",
+                                                    "boolean",
+                                                    "null"
+                                                ]
+                                            },
+                                            "label": {
+                                                "type": "string",
+                                                "description": "The shown text (translation key)."
+                                            },
+                                            "color": {
+                                                "enum": [
+                                                    "green",
+                                                    "yellow",
+                                                    "red",
+                                                    "gray"
+                                                ],
+                                                "description": "Color of a badge."
+                                            }
+                                        },
+                                        "required": [
+                                            "value"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "type": "object",
+                            "description": "The choices of a picklist.",
+                            "properties": {
+                                "picklist": {
+                                    "type": "string",
+                                    "description": "A registered picklist."
+                                }
+                            },
+                            "required": [
+                                "picklist"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "object",
+                            "description": "The entries of a setup collection.",
+                            "properties": {
+                                "collection": {
+                                    "type": "string",
+                                    "description": "Key of the setup collection."
+                                },
+                                "label": {
+                                    "type": "string",
+                                    "description": "The entry field shown (default `name`)."
+                                },
+                                "value": {
+                                    "type": "string",
+                                    "description": "The entry field stored (default: the id)."
+                                }
+                            },
+                            "required": [
+                                "collection"
+                            ],
+                            "additionalProperties": false
+                        }
+                    ]
+                },
+                "min": {
+                    "type": "number",
+                    "description": "Least value of a number, least length of a text."
+                },
+                "max": {
+                    "type": "number",
+                    "description": "Largest value of a number, greatest length of a text."
+                },
+                "pattern": {
+                    "type": "string",
+                    "description": "Regular expression the text must match."
+                },
+                "format": {
+                    "enum": [
+                        "email",
+                        "url",
+                        "uuid",
+                        "integer",
+                        "time"
+                    ],
+                    "description": "The form of the text."
+                },
+                "step": {
+                    "type": "number",
+                    "description": "Step of a number."
+                },
+                "rows": {
+                    "type": "integer",
+                    "description": "Height of a text area.",
+                    "minimum": 1
+                },
+                "accept": {
+                    "type": "string",
+                    "description": "Extensions an upload takes, comma separated."
+                },
+                "maxSize": {
+                    "type": "integer",
+                    "description": "Largest upload in kilobytes."
+                },
+                "multiple": {
+                    "type": "boolean",
+                    "description": "Takes several files."
+                },
+                "number": {
+                    "type": "integer",
+                    "description": "Row number in a theme that numbers its rows."
+                },
+                "tone": {
+                    "type": "string",
+                    "enum": [
+                        "warning"
+                    ],
+                    "description": "`type: notice`: draws the text as a warning."
+                },
+                "code": {
+                    "type": "string",
+                    "description": "`type: notice`: a text to copy, below the label."
+                },
+                "show": {
+                    "type": "boolean",
+                    "description": "`false`: part of the form, but not drawn."
+                },
+                "quickCreate": {
+                    "type": "boolean",
+                    "description": "Also shown in the short form of a new record."
+                },
+                "highlight": {
+                    "type": "boolean",
+                    "description": "Marks a proposed value."
+                },
+                "showIf": {
+                    "$ref": "#/$defs/condition",
+                    "description": "Shown while the condition holds."
+                },
+                "showIfNot": {
+                    "$ref": "#/$defs/condition",
+                    "description": "Shown while the condition does not hold."
+                },
+                "showIfRoute": {
+                    "type": "string",
+                    "description": "Shown while the route is registered."
+                },
+                "title": {
+                    "type": "string",
+                    "description": "Heading of a block (translation key)."
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Text below the heading of a block; explanation for clients without a screen."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "The fields of a block."
+                },
+                "cols": {
+                    "type": "integer",
+                    "description": "Grid columns of a block.",
+                    "minimum": 1,
+                    "maximum": 12
+                },
+                "typeField": {
+                    "type": "string",
+                    "description": "The field holding the resource key of a relation to several types."
+                },
+                "placeholders": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "The tokens a rich text offers to insert, with their labels."
+                },
+                "lookup": {
+                    "type": "string",
+                    "description": "The lookup a field `type: lookup` shows the answer of."
+                },
+                "arguments": {
+                    "$ref": "#/$defs/arguments"
+                },
+                "valueType": {
+                    "enum": [
+                        "text",
+                        "number",
+                        "currency",
+                        "date",
+                        "datetime",
+                        "time",
+                        "bool"
+                    ],
+                    "description": "How the answer of a lookup is written; `text` when left out."
+                }
+            },
+            "additionalProperties": false
+        },
+        "column": {
+            "type": "object",
+            "description": "One column.",
+            "properties": {
+                "field": {
+                    "type": "string",
+                    "description": "The field of the row: a column, `{relation}.{column}`, or `action` for the row menu."
+                },
+                "label": {
+                    "type": "string",
+                    "description": "Heading (translation key)."
+                },
+                "type": {
+                    "type": "string",
+                    "description": "How the cell is drawn; read off the database column when left out."
+                },
+                "cell": {
+                    "type": "string",
+                    "description": "A cell a module registered."
+                },
+                "width": {
+                    "type": "number",
+                    "description": "Share of the table width, `1` when left out."
+                },
+                "align": {
+                    "enum": [
+                        "left",
+                        "center",
+                        "right"
+                    ],
+                    "description": "Alignment of the cell."
+                },
+                "empty": {
+                    "type": "string",
+                    "description": "Text shown while the value is empty or zero (translation key)."
+                },
+                "options": {
+                    "description": "The choices: rows, a registered picklist, or the entries of a setup collection.",
+                    "anyOf": [
+                        {
+                            "type": "array",
+                            "items": {
+                                "anyOf": [
+                                    {
+                                        "type": [
+                                            "string",
+                                            "integer",
+                                            "number"
+                                        ]
+                                    },
+                                    {
+                                        "type": "object",
+                                        "description": "One choice.",
+                                        "properties": {
+                                            "value": {
+                                                "description": "The stored value.",
+                                                "type": [
+                                                    "string",
+                                                    "integer",
+                                                    "number",
+                                                    "boolean",
+                                                    "null"
+                                                ]
+                                            },
+                                            "label": {
+                                                "type": "string",
+                                                "description": "The shown text (translation key)."
+                                            },
+                                            "color": {
+                                                "enum": [
+                                                    "green",
+                                                    "yellow",
+                                                    "red",
+                                                    "gray"
+                                                ],
+                                                "description": "Color of a badge."
+                                            }
+                                        },
+                                        "required": [
+                                            "value"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "type": "object",
+                            "description": "The choices of a picklist.",
+                            "properties": {
+                                "picklist": {
+                                    "type": "string",
+                                    "description": "A registered picklist."
+                                }
+                            },
+                            "required": [
+                                "picklist"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "object",
+                            "description": "The entries of a setup collection.",
+                            "properties": {
+                                "collection": {
+                                    "type": "string",
+                                    "description": "Key of the setup collection."
+                                },
+                                "label": {
+                                    "type": "string",
+                                    "description": "The entry field shown (default `name`)."
+                                },
+                                "value": {
+                                    "type": "string",
+                                    "description": "The entry field stored (default: the id)."
+                                }
+                            },
+                            "required": [
+                                "collection"
+                            ],
+                            "additionalProperties": false
+                        }
+                    ]
+                },
+                "route": {
+                    "type": "string",
+                    "description": "The named route of the page."
+                },
+                "in": {
+                    "enum": [
+                        "modal",
+                        "page",
+                        "tab"
+                    ],
+                    "description": "Where the page opens: above the current one, as the page, or in a new tab."
+                },
+                "arguments": {
+                    "$ref": "#/$defs/arguments"
+                },
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "description": "One entry of the row menu.",
+                        "properties": {
+                            "label": {
+                                "type": "string",
+                                "description": "Text of the button (translation key)."
+                            },
+                            "icon": {
+                                "type": "string",
+                                "description": "Lucide icon."
+                            },
+                            "route": {
+                                "type": "string",
+                                "description": "The named route of the page."
+                            },
+                            "in": {
+                                "enum": [
+                                    "modal",
+                                    "page",
+                                    "tab"
+                                ],
+                                "description": "Where the page opens: above the current one, as the page, or in a new tab."
+                            },
+                            "arguments": {
+                                "$ref": "#/$defs/arguments"
+                            },
+                            "url": {
+                                "type": "string",
+                                "description": "An address of its own, or `$record.{field}`."
+                            },
+                            "action": {
+                                "type": "string",
+                                "description": "An action of the resource, run when pressed."
+                            },
+                            "dialog": {
+                                "type": "string",
+                                "description": "A dialog of the resource, opened as a form first."
+                            },
+                            "lookup": {
+                                "type": "string",
+                                "description": "A lookup of the resource that answers a file, opened in a new tab."
+                            },
+                            "confirm": {
+                                "type": "string",
+                                "description": "The question asked before a link is followed; an action asks its own."
+                            },
+                            "channels": {
+                                "$ref": "#/$defs/channels",
+                                "description": "Narrows the step to fewer channels than the file."
+                            }
+                        },
+                        "required": [
+                            "label"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "The row menu (`field: action`)."
+                },
+                "recordTitle": {
+                    "type": "boolean",
+                    "description": "Names a record in pickers, references and dialogs."
+                },
+                "show": {
+                    "type": "boolean",
+                    "description": "`false`: read, but not drawn."
+                },
+                "translatable": {
+                    "type": "boolean",
+                    "description": "Holds one text per language."
+                },
+                "editable": {
+                    "type": "boolean",
+                    "description": "Changed in its cell, by the form field of the same name."
+                }
+            },
+            "required": [
+                "field"
+            ],
+            "additionalProperties": false
+        },
+        "list": {
+            "type": "object",
+            "description": "A list of records.",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "description": "Title (translation key)."
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Text below the title (translation key)."
+                },
+                "about": {
+                    "type": "string",
+                    "description": "What the records are, for clients without a screen."
+                },
+                "apps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Who may use the file: the people who may use one of these tenant apps."
+                },
+                "access": {
+                    "enum": [
+                        "admin",
+                        "members"
+                    ],
+                    "description": "`admin`: administrators only, with `apps` both hold. `members`: every member."
+                },
+                "channels": {
+                    "$ref": "#/$defs/channels",
+                    "description": "Where the file exists. A file that names no channel exists nowhere."
+                },
+                "scopes": {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "object",
+                                "description": "A parent.",
+                                "properties": {
+                                    "field": {
+                                        "type": "string",
+                                        "description": "The field naming the parent."
+                                    },
+                                    "optional": {
+                                        "type": "boolean",
+                                        "description": "Narrows only while the parent is given."
+                                    }
+                                },
+                                "required": [
+                                    "field"
+                                ],
+                                "additionalProperties": false
+                            }
+                        ]
+                    },
+                    "description": "The fields that tie the records to a parent."
+                },
+                "columns": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/column"
+                    },
+                    "description": "The columns, in their order."
+                },
+                "searchableColumns": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "What the search looks in; every text column when left out."
+                },
+                "disableSearch": {
+                    "type": "boolean",
+                    "description": "Offers no search."
+                },
+                "defaultSort": {
+                    "type": "object",
+                    "description": "The order while nobody chose one.",
+                    "properties": {
+                        "field": {
+                            "type": "string",
+                            "description": "A sortable field."
+                        },
+                        "direction": {
+                            "enum": [
+                                "asc",
+                                "desc"
+                            ],
+                            "description": "The order."
+                        }
+                    },
+                    "required": [
+                        "field"
+                    ],
+                    "additionalProperties": false
+                },
+                "filters": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "description": "One filter.",
+                        "properties": {
+                            "label": {
+                                "type": "string",
+                                "description": "Text of the filter (translation key)."
+                            },
+                            "field": {
+                                "type": "string",
+                                "description": "A filterable field."
+                            },
+                            "type": {
+                                "enum": [
+                                    "picklist",
+                                    "years",
+                                    "resource",
+                                    "dateFrom",
+                                    "dateUntil"
+                                ],
+                                "description": "What the filter offers."
+                            },
+                            "options": {
+                                "description": "The choices: rows, a registered picklist, or the entries of a setup collection.",
+                                "anyOf": [
+                                    {
+                                        "type": "array",
+                                        "items": {
+                                            "anyOf": [
+                                                {
+                                                    "type": [
+                                                        "string",
+                                                        "integer",
+                                                        "number"
+                                                    ]
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "description": "One choice.",
+                                                    "properties": {
+                                                        "value": {
+                                                            "description": "The stored value.",
+                                                            "type": [
+                                                                "string",
+                                                                "integer",
+                                                                "number",
+                                                                "boolean",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "label": {
+                                                            "type": "string",
+                                                            "description": "The shown text (translation key)."
+                                                        },
+                                                        "color": {
+                                                            "enum": [
+                                                                "green",
+                                                                "yellow",
+                                                                "red",
+                                                                "gray"
+                                                            ],
+                                                            "description": "Color of a badge."
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "value"
+                                                    ],
+                                                    "additionalProperties": false
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    {
+                                        "type": "object",
+                                        "description": "The choices of a picklist.",
+                                        "properties": {
+                                            "picklist": {
+                                                "type": "string",
+                                                "description": "A registered picklist."
+                                            }
+                                        },
+                                        "required": [
+                                            "picklist"
+                                        ],
+                                        "additionalProperties": false
+                                    },
+                                    {
+                                        "type": "object",
+                                        "description": "The entries of a setup collection.",
+                                        "properties": {
+                                            "collection": {
+                                                "type": "string",
+                                                "description": "Key of the setup collection."
+                                            },
+                                            "label": {
+                                                "type": "string",
+                                                "description": "The entry field shown (default `name`)."
+                                            },
+                                            "value": {
+                                                "type": "string",
+                                                "description": "The entry field stored (default: the id)."
+                                            }
+                                        },
+                                        "required": [
+                                            "collection"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                ]
+                            },
+                            "resource": {
+                                "type": "string",
+                                "description": "Offers the records of this resource."
+                            },
+                            "default": {
+                                "description": "The choice it starts with."
+                            }
+                        },
+                        "required": [
+                            "field"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "Filters above the list."
+                },
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "description": "One button.",
+                        "properties": {
+                            "label": {
+                                "type": "string",
+                                "description": "Text of the button (translation key)."
+                            },
+                            "icon": {
+                                "type": "string",
+                                "description": "Lucide icon."
+                            },
+                            "route": {
+                                "type": "string",
+                                "description": "The named route of the page."
+                            },
+                            "in": {
+                                "enum": [
+                                    "modal",
+                                    "page",
+                                    "tab"
+                                ],
+                                "description": "Where the page opens: above the current one, as the page, or in a new tab."
+                            },
+                            "arguments": {
+                                "$ref": "#/$defs/arguments"
+                            },
+                            "url": {
+                                "type": "string",
+                                "description": "An address of its own, or `$record.{field}`."
+                            },
+                            "action": {
+                                "type": "string",
+                                "description": "An action of the resource, run when pressed."
+                            },
+                            "dialog": {
+                                "type": "string",
+                                "description": "A dialog of the resource, opened as a form first."
+                            },
+                            "lookup": {
+                                "type": "string",
+                                "description": "A lookup of the resource that answers a file, opened in a new tab."
+                            },
+                            "confirm": {
+                                "type": "string",
+                                "description": "The question asked before a link is followed; an action asks its own."
+                            },
+                            "channels": {
+                                "$ref": "#/$defs/channels",
+                                "description": "Narrows the step to fewer channels than the file."
+                            },
+                            "style": {
+                                "enum": [
+                                    "primary",
+                                    "secondary"
+                                ],
+                                "description": "`secondary`: in the second group."
+                            },
+                            "shortcut": {
+                                "type": "string",
+                                "description": "Key that presses the button."
+                            }
+                        },
+                        "required": [
+                            "label"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "Buttons of the header."
+                },
+                "enableBulkDelete": {
+                    "type": "boolean",
+                    "description": "The ticked rows can be deleted."
+                },
+                "bulkActions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "description": "One step.",
+                        "properties": {
+                            "label": {
+                                "type": "string",
+                                "description": "Text of the button (translation key)."
+                            },
+                            "icon": {
+                                "type": "string",
+                                "description": "Lucide icon."
+                            },
+                            "route": {
+                                "type": "string",
+                                "description": "The named route of the page."
+                            },
+                            "in": {
+                                "enum": [
+                                    "modal",
+                                    "page",
+                                    "tab"
+                                ],
+                                "description": "Where the page opens: above the current one, as the page, or in a new tab."
+                            },
+                            "arguments": {
+                                "$ref": "#/$defs/arguments"
+                            },
+                            "url": {
+                                "type": "string",
+                                "description": "An address of its own, or `$record.{field}`."
+                            },
+                            "action": {
+                                "type": "string",
+                                "description": "An action of the resource, run when pressed."
+                            },
+                            "dialog": {
+                                "type": "string",
+                                "description": "A dialog of the resource, opened as a form first."
+                            },
+                            "confirm": {
+                                "type": "string",
+                                "description": "The question asked before a link is followed; an action asks its own."
+                            },
+                            "channels": {
+                                "$ref": "#/$defs/channels",
+                                "description": "Narrows the step to fewer channels than the file."
+                            },
+                            "style": {
+                                "enum": [
+                                    "primary",
+                                    "secondary",
+                                    "danger"
+                                ],
+                                "description": "Look of the button."
+                            }
+                        },
+                        "required": [
+                            "label"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "Steps on the ticked rows."
+                },
+                "openRecord": {
+                    "description": "What a click on a row opens; `false` nothing.",
+                    "anyOf": [
+                        {
+                            "type": [
+                                "boolean",
+                                "null"
+                            ]
+                        },
+                        {
+                            "type": "object",
+                            "description": "The record itself, or a page of its own.",
+                            "properties": {
+                                "as": {
+                                    "enum": [
+                                        "edit",
+                                        "show"
+                                    ],
+                                    "description": "The form of the record, or the record to read."
+                                },
+                                "route": {
+                                    "type": "string",
+                                    "description": "The named route of the page."
+                                },
+                                "in": {
+                                    "enum": [
+                                        "modal",
+                                        "page",
+                                        "tab"
+                                    ],
+                                    "description": "Where the page opens: above the current one, as the page, or in a new tab."
+                                },
+                                "arguments": {
+                                    "$ref": "#/$defs/arguments"
+                                },
+                                "url": {
+                                    "type": "string",
+                                    "description": "The address, or the field of the row that holds it (`$open_url`)."
+                                }
+                            },
+                            "additionalProperties": false
+                        }
+                    ]
+                },
+                "showLineNumbers": {
+                    "type": "boolean",
+                    "description": "Numbers the rows."
+                },
+                "summary": {
+                    "type": "object",
+                    "description": "A row below all rows.",
+                    "properties": {
+                        "label": {
+                            "type": "string",
+                            "description": "Text of the row (translation key)."
+                        },
+                        "sum": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Columns to add up."
+                        },
+                        "lookup": {
+                            "type": "string",
+                            "description": "A lookup that reads the row."
+                        }
+                    },
+                    "additionalProperties": false
+                },
+                "lookups": {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "object",
+                                "description": "A lookup on fewer channels.",
+                                "properties": {
+                                    "lookup": {
+                                        "type": "string",
+                                        "description": "A lookup of the resource."
+                                    },
+                                    "channels": {
+                                        "$ref": "#/$defs/channels",
+                                        "description": "Narrows the step to fewer channels than the file."
+                                    }
+                                },
+                                "required": [
+                                    "lookup"
+                                ],
+                                "additionalProperties": false
+                            }
+                        ]
+                    },
+                    "description": "Lookups offered to clients without a screen."
+                },
+                "exportable": {
+                    "type": "boolean",
+                    "description": "Offers the rows as CSV."
+                },
+                "displayMode": {
+                    "enum": [
+                        "table",
+                        "grid"
+                    ],
+                    "description": "Rows or cards."
+                },
+                "gridColumns": {
+                    "type": "integer",
+                    "description": "Cards per row.",
+                    "minimum": 1,
+                    "maximum": 6
+                },
+                "groupBy": {
+                    "description": "Groups the rows under a heading, on every channel sorted by it first.",
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "description": "The column the rows are grouped by."
+                        },
+                        {
+                            "type": "object",
+                            "description": "The column, its order and what a group sums up.",
+                            "properties": {
+                                "field": {
+                                    "type": "string",
+                                    "description": "The column the rows are grouped by."
+                                },
+                                "direction": {
+                                    "enum": [
+                                        "asc",
+                                        "desc"
+                                    ],
+                                    "description": "The order of the groups."
+                                },
+                                "heading": {
+                                    "type": "string",
+                                    "description": "The column whose value is the heading, the field itself when left out."
+                                },
+                                "sum": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    },
+                                    "description": "The columns summed up per group."
+                                }
+                            },
+                            "required": [
+                                "field"
+                            ],
+                            "additionalProperties": false
+                        }
+                    ]
+                },
+                "reorder": {
+                    "type": "string",
+                    "description": "A whole number of the form: the rows are sorted by it and moved by hand."
+                }
+            },
+            "additionalProperties": false
+        },
+        "detail": {
+            "type": "object",
+            "description": "The form of a record, and the record to read.",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "description": "Title (translation key)."
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Text below the title (translation key)."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "The fields, in their order."
+                },
+                "cols": {
+                    "type": "integer",
+                    "description": "Columns of the grid, `12` when left out.",
+                    "minimum": 1,
+                    "maximum": 12
+                },
+                "about": {
+                    "type": "string",
+                    "description": "What the records are, for clients without a screen."
+                },
+                "apps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Who may use the file: the people who may use one of these tenant apps."
+                },
+                "access": {
+                    "enum": [
+                        "admin",
+                        "members"
+                    ],
+                    "description": "`admin`: administrators only, with `apps` both hold. `members`: every member."
+                },
+                "channels": {
+                    "$ref": "#/$defs/channels",
+                    "description": "Where the file exists. A file that names no channel exists nowhere."
+                },
+                "scopes": {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "object",
+                                "description": "A parent.",
+                                "properties": {
+                                    "field": {
+                                        "type": "string",
+                                        "description": "The field naming the parent."
+                                    },
+                                    "optional": {
+                                        "type": "boolean",
+                                        "description": "Narrows only while the parent is given."
+                                    }
+                                },
+                                "required": [
+                                    "field"
+                                ],
+                                "additionalProperties": false
+                            }
+                        ]
+                    },
+                    "description": "The fields that tie the records to a parent."
+                },
+                "quickCreate": {
+                    "type": "boolean",
+                    "description": "A new record starts with a short form."
+                },
+                "saveLabel": {
+                    "type": "string",
+                    "description": "Text of the save button (translation key)."
+                },
+                "saveConfirm": {
+                    "type": "string",
+                    "description": "The question asked before the form is saved (translation key)."
+                },
+                "readOnly": {
+                    "type": "boolean",
+                    "description": "The form shows the record and offers neither save nor delete."
+                },
+                "deleteLabel": {
+                    "type": "string",
+                    "description": "Text of the delete button (translation key)."
+                },
+                "deleteMessage": {
+                    "type": "string",
+                    "description": "The question asked before the record is deleted (translation key)."
+                },
+                "tabs": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "description": "A panel of the form, or a page: embedded with `route` alone, linked with `in`.",
+                        "properties": {
+                            "number": {
+                                "type": "integer",
+                                "description": "A panel: the fields with this `tab`.",
+                                "minimum": 1
+                            },
+                            "label": {
+                                "type": "string",
+                                "description": "Text of the tab (translation key)."
+                            },
+                            "route": {
+                                "type": "string",
+                                "description": "The named route of the page."
+                            },
+                            "in": {
+                                "enum": [
+                                    "modal",
+                                    "page",
+                                    "tab"
+                                ],
+                                "description": "Where the page opens: above the current one, as the page, or in a new tab."
+                            },
+                            "arguments": {
+                                "$ref": "#/$defs/arguments"
+                            },
+                            "requiresId": {
+                                "type": "boolean",
+                                "description": "Shown for a saved record only."
+                            },
+                            "showIf": {
+                                "$ref": "#/$defs/condition",
+                                "description": "Shown while the condition holds."
+                            },
+                            "showIfNot": {
+                                "$ref": "#/$defs/condition",
+                                "description": "Shown while the condition does not hold."
+                            },
+                            "count": {
+                                "$ref": "#/$defs/count",
+                                "description": "The figure shown next to the text."
+                            }
+                        },
+                        "required": [
+                            "label"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "The tab bar."
+                },
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "description": "One button.",
+                        "properties": {
+                            "label": {
+                                "type": "string",
+                                "description": "Text of the button (translation key)."
+                            },
+                            "icon": {
+                                "type": "string",
+                                "description": "Lucide icon."
+                            },
+                            "route": {
+                                "type": "string",
+                                "description": "The named route of the page."
+                            },
+                            "in": {
+                                "enum": [
+                                    "modal",
+                                    "page",
+                                    "tab"
+                                ],
+                                "description": "Where the page opens: above the current one, as the page, or in a new tab."
+                            },
+                            "arguments": {
+                                "$ref": "#/$defs/arguments"
+                            },
+                            "url": {
+                                "type": "string",
+                                "description": "An address of its own, or `$record.{field}`."
+                            },
+                            "action": {
+                                "type": "string",
+                                "description": "An action of the resource, run when pressed."
+                            },
+                            "dialog": {
+                                "type": "string",
+                                "description": "A dialog of the resource, opened as a form first."
+                            },
+                            "lookup": {
+                                "type": "string",
+                                "description": "A lookup of the resource that answers a file, opened in a new tab."
+                            },
+                            "confirm": {
+                                "type": "string",
+                                "description": "The question asked before a link is followed; an action asks its own."
+                            },
+                            "channels": {
+                                "$ref": "#/$defs/channels",
+                                "description": "Narrows the step to fewer channels than the file."
+                            },
+                            "requiresId": {
+                                "type": "boolean",
+                                "description": "Shown for a saved record only, `true` when left out."
+                            },
+                            "showIf": {
+                                "$ref": "#/$defs/condition",
+                                "description": "Shown while the condition holds."
+                            },
+                            "showIfNot": {
+                                "$ref": "#/$defs/condition",
+                                "description": "Shown while the condition does not hold."
+                            }
+                        },
+                        "required": [
+                            "label"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "Buttons above the form."
+                },
+                "relations": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "description": "A tile with a count that opens the related records.",
+                        "properties": {
+                            "key": {
+                                "type": "string",
+                                "description": "Name of the tile; a module that adds one to another form needs it."
+                            },
+                            "label": {
+                                "type": "string",
+                                "description": "Text of the tile (translation key)."
+                            },
+                            "icon": {
+                                "type": "string",
+                                "description": "Lucide icon."
+                            },
+                            "route": {
+                                "type": "string",
+                                "description": "The named route of the page."
+                            },
+                            "arguments": {
+                                "$ref": "#/$defs/arguments"
+                            },
+                            "relation": {
+                                "type": "string",
+                                "description": "The relation of the model whose records are counted."
+                            },
+                            "count": {
+                                "$ref": "#/$defs/count"
+                            },
+                            "channels": {
+                                "$ref": "#/$defs/channels",
+                                "description": "Narrows the step to fewer channels than the file."
+                            },
+                            "showIf": {
+                                "$ref": "#/$defs/condition",
+                                "description": "Shown while the condition holds."
+                            },
+                            "showIfNot": {
+                                "$ref": "#/$defs/condition",
+                                "description": "Shown while the condition does not hold."
+                            }
+                        },
+                        "required": [
+                            "label",
+                            "route"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "Tiles above the form of a saved record."
+                },
+                "lookups": {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "object",
+                                "description": "A lookup on fewer channels.",
+                                "properties": {
+                                    "lookup": {
+                                        "type": "string",
+                                        "description": "A lookup of the resource."
+                                    },
+                                    "channels": {
+                                        "$ref": "#/$defs/channels",
+                                        "description": "Narrows the step to fewer channels than the file."
+                                    }
+                                },
+                                "required": [
+                                    "lookup"
+                                ],
+                                "additionalProperties": false
+                            }
+                        ]
+                    },
+                    "description": "Lookups offered to clients without a screen."
+                },
+                "positions": {
+                    "type": "object",
+                    "description": "The position table.",
+                    "properties": {
+                        "columns": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "description": "One column of the position table.",
+                                "properties": {
+                                    "field": {
+                                        "type": "string",
+                                        "description": "A column of the position."
+                                    },
+                                    "label": {
+                                        "type": "string",
+                                        "description": "Heading (translation key)."
+                                    },
+                                    "type": {
+                                        "enum": [
+                                            "text",
+                                            "number",
+                                            "date",
+                                            "checkbox",
+                                            "select"
+                                        ],
+                                        "description": "The input of the cell."
+                                    },
+                                    "width": {
+                                        "enum": [
+                                            "auto",
+                                            "xs",
+                                            "sm",
+                                            "md",
+                                            "lg",
+                                            "xl"
+                                        ],
+                                        "description": "Width of the column."
+                                    },
+                                    "options": {
+                                        "description": "The choices: rows, a registered picklist, or the entries of a setup collection.",
+                                        "anyOf": [
+                                            {
+                                                "type": "array",
+                                                "items": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": [
+                                                                "string",
+                                                                "integer",
+                                                                "number"
+                                                            ]
+                                                        },
+                                                        {
+                                                            "type": "object",
+                                                            "description": "One choice.",
+                                                            "properties": {
+                                                                "value": {
+                                                                    "description": "The stored value.",
+                                                                    "type": [
+                                                                        "string",
+                                                                        "integer",
+                                                                        "number",
+                                                                        "boolean",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "label": {
+                                                                    "type": "string",
+                                                                    "description": "The shown text (translation key)."
+                                                                },
+                                                                "color": {
+                                                                    "enum": [
+                                                                        "green",
+                                                                        "yellow",
+                                                                        "red",
+                                                                        "gray"
+                                                                    ],
+                                                                    "description": "Color of a badge."
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "value"
+                                                            ],
+                                                            "additionalProperties": false
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            {
+                                                "type": "object",
+                                                "description": "The choices of a picklist.",
+                                                "properties": {
+                                                    "picklist": {
+                                                        "type": "string",
+                                                        "description": "A registered picklist."
+                                                    }
+                                                },
+                                                "required": [
+                                                    "picklist"
+                                                ],
+                                                "additionalProperties": false
+                                            },
+                                            {
+                                                "type": "object",
+                                                "description": "The entries of a setup collection.",
+                                                "properties": {
+                                                    "collection": {
+                                                        "type": "string",
+                                                        "description": "Key of the setup collection."
+                                                    },
+                                                    "label": {
+                                                        "type": "string",
+                                                        "description": "The entry field shown (default `name`)."
+                                                    },
+                                                    "value": {
+                                                        "type": "string",
+                                                        "description": "The entry field stored (default: the id)."
+                                                    }
+                                                },
+                                                "required": [
+                                                    "collection"
+                                                ],
+                                                "additionalProperties": false
+                                            }
+                                        ]
+                                    },
+                                    "placeholder": {
+                                        "type": "string",
+                                        "description": "Text of the empty choice."
+                                    },
+                                    "readOnly": {
+                                        "type": "boolean",
+                                        "description": "Shown, never changed."
+                                    },
+                                    "step": {
+                                        "type": "number",
+                                        "description": "Step of a number."
+                                    }
+                                },
+                                "required": [
+                                    "field"
+                                ],
+                                "additionalProperties": false
+                            },
+                            "description": "The columns, in their order."
+                        }
+                    },
+                    "additionalProperties": false
+                }
+            },
+            "additionalProperties": false
+        },
+        "dialog": {
+            "type": "object",
+            "description": "The input of a dialog.",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "description": "Title (translation key)."
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Text below the title (translation key)."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "The fields, in their order."
+                },
+                "cols": {
+                    "type": "integer",
+                    "description": "Columns of the grid, `12` when left out.",
+                    "minimum": 1,
+                    "maximum": 12
+                },
+                "apps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Who may use the file: the people who may use one of these tenant apps."
+                },
+                "access": {
+                    "enum": [
+                        "admin",
+                        "members"
+                    ],
+                    "description": "`admin`: administrators only, with `apps` both hold. `members`: every member."
+                },
+                "channels": {
+                    "$ref": "#/$defs/channels",
+                    "description": "Where the file exists. A file that names no channel exists nowhere."
+                },
+                "saveLabel": {
+                    "type": "string",
+                    "description": "Text of the send button (translation key)."
+                }
+            },
+            "additionalProperties": false
+        },
+        "settings": {
+            "type": "object",
+            "description": "A settings page.",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "description": "Title (translation key)."
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Text below the title (translation key)."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "The fields, in their order."
+                },
+                "cols": {
+                    "type": "integer",
+                    "description": "Columns of the grid, `12` when left out.",
+                    "minimum": 1,
+                    "maximum": 12
+                },
+                "apps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Who may use the file: the people who may use one of these tenant apps."
+                },
+                "access": {
+                    "enum": [
+                        "admin",
+                        "members"
+                    ],
+                    "description": "`admin`: administrators only, with `apps` both hold. `members`: every member."
+                },
+                "channels": {
+                    "$ref": "#/$defs/channels",
+                    "description": "Where the file exists. A file that names no channel exists nowhere."
+                },
+                "saveLabel": {
+                    "type": "string",
+                    "description": "Text of the save button (translation key)."
+                },
+                "tabs": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "description": "A panel of the form, or a page: embedded with `route` alone, linked with `in`.",
+                        "properties": {
+                            "number": {
+                                "type": "integer",
+                                "description": "A panel: the fields with this `tab`.",
+                                "minimum": 1
+                            },
+                            "label": {
+                                "type": "string",
+                                "description": "Text of the tab (translation key)."
+                            },
+                            "route": {
+                                "type": "string",
+                                "description": "The named route of the page."
+                            },
+                            "in": {
+                                "enum": [
+                                    "modal",
+                                    "page",
+                                    "tab"
+                                ],
+                                "description": "Where the page opens: above the current one, as the page, or in a new tab."
+                            },
+                            "arguments": {
+                                "$ref": "#/$defs/arguments"
+                            },
+                            "requiresId": {
+                                "type": "boolean",
+                                "description": "Shown for a saved record only."
+                            },
+                            "showIf": {
+                                "$ref": "#/$defs/condition",
+                                "description": "Shown while the condition holds."
+                            },
+                            "showIfNot": {
+                                "$ref": "#/$defs/condition",
+                                "description": "Shown while the condition does not hold."
+                            }
+                        },
+                        "required": [
+                            "label"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "The tab bar."
+                }
+            },
+            "additionalProperties": false
+        },
+        "custom": {
+            "type": "object",
+            "description": "Who may use a custom page, and where.",
+            "properties": {
+                "apps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Who may use the file: the people who may use one of these tenant apps."
+                },
+                "access": {
+                    "enum": [
+                        "admin",
+                        "members"
+                    ],
+                    "description": "`admin`: administrators only, with `apps` both hold. `members`: every member."
+                },
+                "channels": {
+                    "$ref": "#/$defs/channels",
+                    "description": "Where the file exists. A file that names no channel exists nowhere."
+                }
+            },
+            "additionalProperties": false
+        },
+        "dashboard": {
+            "type": "object",
+            "description": "Who may use a dashboard.",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "description": "Title (translation key)."
+                },
+                "apps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Who may use the file: the people who may use one of these tenant apps."
+                },
+                "access": {
+                    "enum": [
+                        "admin",
+                        "members"
+                    ],
+                    "description": "`admin`: administrators only, with `apps` both hold. `members`: every member."
+                },
+                "channels": {
+                    "$ref": "#/$defs/channels",
+                    "description": "Where the file exists. A file that names no channel exists nowhere."
+                },
+                "sections": {
+                    "type": "array",
+                    "description": "The cards, in their order; a section without a card is left out.",
+                    "items": {
+                        "type": "object",
+                        "description": "One section.",
+                        "properties": {
+                            "title": {
+                                "type": "string",
+                                "description": "Heading (translation key)."
+                            },
+                            "cards": {
+                                "type": "array",
+                                "description": "The cards of the section.",
+                                "items": {
+                                    "type": "object",
+                                    "description": "One card; left out while its route is not registered.",
+                                    "properties": {
+                                        "title": {
+                                            "type": "string",
+                                            "description": "Text (translation key)."
+                                        },
+                                        "icon": {
+                                            "type": "string",
+                                            "description": "Lucide icon."
+                                        },
+                                        "route": {
+                                            "type": "string",
+                                            "description": "The named route of the page."
+                                        },
+                                        "in": {
+                                            "enum": [
+                                                "modal",
+                                                "page",
+                                                "tab"
+                                            ],
+                                            "description": "Where the page opens, `page` when left out."
+                                        },
+                                        "arguments": {
+                                            "$ref": "#/$defs/arguments"
+                                        },
+                                        "url": {
+                                            "type": "string",
+                                            "description": "An address of its own."
+                                        },
+                                        "count": {
+                                            "$ref": "#/$defs/count",
+                                            "description": "The figure shown next to the text."
+                                        },
+                                        "hideWhenEmpty": {
+                                            "type": "boolean",
+                                            "description": "Left out while its figure is nothing or zero."
+                                        },
+                                        "accent": {
+                                            "type": "boolean",
+                                            "description": "Set off from the other cards."
+                                        }
+                                    },
+                                    "required": [
+                                        "title"
+                                    ],
+                                    "additionalProperties": false
+                                }
+                            }
+                        },
+                        "required": [
+                            "title",
+                            "cards"
+                        ],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "additionalProperties": false
+        },
+        "navigation": {
+            "type": "object",
+            "description": "The sidebar of an app.",
+            "properties": {
+                "blocks": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "description": "The blocks of the sidebar.",
+                    "items": {
+                        "type": "object",
+                        "description": "One block.",
+                        "properties": {
+                            "title": {
+                                "type": "string",
+                                "description": "Heading (translation key)."
+                            },
+                            "icon": {
+                                "type": "string",
+                                "description": "Lucide icon of a submenu."
+                            },
+                            "route": {
+                                "type": "string",
+                                "description": "A block shown while this route is registered."
+                            },
+                            "displayMode": {
+                                "enum": [
+                                    "list",
+                                    "buttons"
+                                ],
+                                "description": "How the entries are drawn."
+                            },
+                            "submenu": {
+                                "type": "boolean",
+                                "description": "One entry that opens its entries."
+                            },
+                            "source": {
+                                "type": "string",
+                                "description": "A registered provider of the entries."
+                            },
+                            "only": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                },
+                                "description": "The keys taken from the source."
+                            },
+                            "entries": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "description": "One entry.",
+                                    "properties": {
+                                        "title": {
+                                            "type": "string",
+                                            "description": "Text (translation key)."
+                                        },
+                                        "icon": {
+                                            "type": "string",
+                                            "description": "Lucide icon."
+                                        },
+                                        "route": {
+                                            "type": "string",
+                                            "description": "The named route of the page."
+                                        },
+                                        "in": {
+                                            "enum": [
+                                                "modal",
+                                                "page",
+                                                "tab"
+                                            ],
+                                            "description": "Where the page opens: above the current one, as the page, or in a new tab."
+                                        },
+                                        "arguments": {
+                                            "$ref": "#/$defs/arguments"
+                                        },
+                                        "url": {
+                                            "type": "string",
+                                            "description": "An address of its own."
+                                        },
+                                        "newRoute": {
+                                            "type": "string",
+                                            "description": "The form the \"+\" opens."
+                                        },
+                                        "access": {
+                                            "enum": [
+                                                "superAdmin"
+                                            ],
+                                            "description": "Who sees the entry."
+                                        },
+                                        "showIfFeature": {
+                                            "type": "string",
+                                            "description": "Shown while the feature is on."
+                                        },
+                                        "key": {
+                                            "type": "string",
+                                            "description": "Name of the entry."
+                                        },
+                                        "count": {
+                                            "$ref": "#/$defs/count",
+                                            "description": "The figure shown next to the text."
+                                        }
+                                    },
+                                    "required": [
+                                        "title"
+                                    ],
+                                    "additionalProperties": false
+                                },
+                                "description": "The entries, in their order."
+                            }
+                        },
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "additionalProperties": false
+        },
+        "quick-menu": {
+            "type": "object",
+            "description": "The quick menu.",
+            "properties": {
+                "buttons": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "description": "One entry.",
+                        "properties": {
+                            "key": {
+                                "type": "string",
+                                "description": "The registered entry."
+                            },
+                            "apps": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                },
+                                "description": "Who may use the file: the people who may use one of these tenant apps."
+                            },
+                            "app": {
+                                "type": "string",
+                                "description": "One app."
+                            },
+                            "policy": {
+                                "type": "string",
+                                "description": "Gate ability needed to see it."
+                            },
+                            "actions": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "description": "One step.",
+                                    "properties": {
+                                        "resource": {
+                                            "type": "string",
+                                            "description": "Key of the resource."
+                                        },
+                                        "action": {
+                                            "type": "string",
+                                            "description": "An action of the resource, run when pressed."
+                                        },
+                                        "dialog": {
+                                            "type": "string",
+                                            "description": "A dialog of the resource, opened as a form first."
+                                        },
+                                        "channels": {
+                                            "$ref": "#/$defs/channels",
+                                            "description": "Narrows the step to fewer channels than the file."
+                                        }
+                                    },
+                                    "required": [
+                                        "resource"
+                                    ],
+                                    "additionalProperties": false
+                                },
+                                "description": "Steps the entry runs."
+                            }
+                        },
+                        "required": [
+                            "key"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "The entries, in their order."
+                }
+            },
+            "additionalProperties": false
+        },
+        "dashboard-widgets": {
+            "type": "object",
+            "description": "The widgets of the overview.",
+            "properties": {
+                "widgets": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "description": "One widget.",
+                        "properties": {
+                            "element": {
+                                "type": "string",
+                                "description": "The registered widget."
+                            },
+                            "app": {
+                                "type": "string",
+                                "description": "One app."
+                            },
+                            "apps": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                },
+                                "description": "Who may use the file: the people who may use one of these tenant apps."
+                            },
+                            "policy": {
+                                "type": "string",
+                                "description": "Gate ability needed to see it."
+                            },
+                            "width": {
+                                "type": "integer",
+                                "description": "Columns."
+                            },
+                            "height": {
+                                "type": "integer",
+                                "description": "Rows."
+                            }
+                        },
+                        "required": [
+                            "element"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "The widgets, in their order."
+                }
+            },
+            "additionalProperties": false
+        },
+        "collection": {
+            "type": "object",
+            "description": "A setup collection.",
+            "properties": {
+                "key": {
+                    "type": "string",
+                    "description": "The key, in capitals."
+                },
+                "title": {
+                    "type": "string",
+                    "description": "Title of one entry (translation key)."
+                },
+                "listTitle": {
+                    "type": "string",
+                    "description": "Title of the list (translation key)."
+                },
+                "description": {
+                    "type": "string",
+                    "description": "What the entries are for."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/field"
+                    },
+                    "description": "The fields of an entry."
+                }
+            },
+            "required": [
+                "key",
+                "fields"
+            ],
+            "additionalProperties": false
+        }
+    }
+}

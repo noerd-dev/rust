@@ -6,6 +6,7 @@
 //! configs (`app-configs/{app}/…`).
 
 pub mod app_config;
+pub mod app_configs;
 pub mod auth;
 pub mod config;
 pub mod detail;
