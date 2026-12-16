@@ -11,6 +11,63 @@ pub struct NamedRoute {
     pub name: String,
     pub method: &'static str,
     pub uri: String,
+    /// The screen the route belongs to, `None` for a route of its own (the login, the apps).
+    pub screen: Option<Screen>,
+    /// What the route's middleware asks beyond a member (PHP `setup`, `app-access:…`).
+    pub guards: Vec<Guard>,
+}
+
+/// The kind of a screen (PHP `ScreenKind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenKind {
+    List,
+    Detail,
+    Settings,
+    Dashboard,
+    Custom,
+    Dialog,
+}
+
+impl ScreenKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::List => "list",
+            Self::Detail => "detail",
+            Self::Settings => "settings",
+            Self::Dashboard => "dashboard",
+            Self::Custom => "custom",
+            Self::Dialog => "dialog",
+        }
+    }
+}
+
+/// What a screen route needs to know of its screen: its kind, the page it does (`index`, `edit`, …) and its YAMLs.
+#[derive(Clone, Debug)]
+pub struct Screen {
+    pub kind: ScreenKind,
+    /// The action of the route: `index`, `create`, `store`, `show`, `edit`, `update`, `destroy`, `export`, …
+    pub page: String,
+    /// The resource key of a list or detail screen.
+    pub resource: Option<String>,
+    /// The list and detail YAML of a resource screen (`customer::customers-list`).
+    pub list_yaml: Option<String>,
+    pub detail_yaml: Option<String>,
+    /// The YAML of a screen of another kind (settings, dashboard, custom, dialog).
+    pub component: Option<String>,
+}
+
+impl Screen {
+    pub fn of_resource(&self) -> bool {
+        matches!(self.kind, ScreenKind::List | ScreenKind::Detail) && self.resource.is_some()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Guard {
+    /// Administrators of the tenant only.
+    Setup,
+    /// The tenant uses one of the apps and the person may use it.
+    AppAccess(Vec<String>),
 }
 
 static ROUTES: LazyLock<RwLock<Vec<NamedRoute>>> = LazyLock::new(Default::default);
@@ -23,7 +80,33 @@ pub fn name(name: &str, method: &'static str, uri: &str) {
         return;
     }
 
-    routes.push(NamedRoute { name: name.to_owned(), method, uri: uri.to_owned() });
+    routes.push(NamedRoute { name: name.to_owned(), method, uri: uri.to_owned(), screen: None, guards: Vec::new() });
+}
+
+/// Register the name of a screen route.
+pub fn name_screen(name: &str, method: &'static str, uri: &str, screen: Screen, guards: Vec<Guard>) {
+    let mut routes = ROUTES.write().expect("named routes");
+
+    if routes.iter().any(|route| route.name == name) {
+        return;
+    }
+
+    routes.push(NamedRoute { name: name.to_owned(), method, uri: uri.to_owned(), screen: Some(screen), guards });
+}
+
+/// Add guards to routes registered already (a group's middleware).
+pub fn guard(names: &[String], guard: Guard) {
+    let mut routes = ROUTES.write().expect("named routes");
+    for route in routes.iter_mut().filter(|route| names.contains(&route.name)) {
+        if !route.guards.contains(&guard) {
+            route.guards.push(guard.clone());
+        }
+    }
+}
+
+/// Every registered route.
+pub fn all() -> Vec<NamedRoute> {
+    ROUTES.read().expect("named routes").clone()
 }
 
 /// Register a route on the router under a name: `route!(router, get, "customers.index", "/customers", handler)`.
@@ -278,4 +361,21 @@ mod tests {
         let parsed = parse_query("search=a+b&cf%5Bname%5D=x&filter[status]=&page=2");
         assert_eq!(Value::Object(parsed), json!({ "search": "a b", "cf": { "name": "x" }, "filter": { "status": "" }, "page": "2" }));
     }
+}
+
+/// The URL prefix of the core's pages (`NOERD_ROUTE_PREFIX`, `noerd`).
+pub fn prefix() -> String {
+    std::env::var("NOERD_ROUTE_PREFIX").unwrap_or_else(|_| "noerd".to_owned()).trim_matches('/').to_owned()
+}
+
+/// Whether $path lies beneath the core's prefix (PHP `RoutePrefix::owns`).
+pub fn owns_path(path: &str) -> bool {
+    let path = path.split(['?', '#']).next().unwrap_or_default().trim_matches('/');
+    let prefix = prefix();
+
+    if prefix.is_empty() {
+        return matches!(path.split('/').next(), Some("apps" | "setup"));
+    }
+
+    path == prefix || path.starts_with(&format!("{prefix}/"))
 }

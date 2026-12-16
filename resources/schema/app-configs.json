@@ -1786,7 +1786,7 @@
                 },
                 "sections": {
                     "type": "array",
-                    "description": "The cards, in their order; a section without a card is left out.",
+                    "description": "The sections, in their order; one without text, button and card is left out.",
                     "items": {
                         "type": "object",
                         "description": "One section.",
@@ -1794,6 +1794,58 @@
                             "title": {
                                 "type": "string",
                                 "description": "Heading (translation key)."
+                            },
+                            "text": {
+                                "type": "string",
+                                "description": "What stands below the heading (translation key)."
+                            },
+                            "actions": {
+                                "type": "array",
+                                "description": "Buttons below the text.",
+                                "items": {
+                                    "type": "object",
+                                    "description": "One button; left out while its route is not registered.",
+                                    "properties": {
+                                        "label": {
+                                            "type": "string",
+                                            "description": "Text of the button (translation key)."
+                                        },
+                                        "icon": {
+                                            "type": "string",
+                                            "description": "Lucide icon."
+                                        },
+                                        "route": {
+                                            "type": "string",
+                                            "description": "The named route of the page."
+                                        },
+                                        "in": {
+                                            "enum": [
+                                                "modal",
+                                                "page",
+                                                "tab"
+                                            ],
+                                            "description": "Where the page opens, `modal` when left out."
+                                        },
+                                        "arguments": {
+                                            "$ref": "#/$defs/arguments"
+                                        },
+                                        "url": {
+                                            "type": "string",
+                                            "description": "An address of its own."
+                                        },
+                                        "style": {
+                                            "enum": [
+                                                "primary",
+                                                "secondary"
+                                            ],
+                                            "description": "`secondary`: less prominent."
+                                        }
+                                    },
+                                    "required": [
+                                        "label"
+                                    ],
+                                    "additionalProperties": false
+                                }
                             },
                             "cards": {
                                 "type": "array",
@@ -1850,8 +1902,7 @@
                             }
                         },
                         "required": [
-                            "title",
-                            "cards"
+                            "title"
                         ],
                         "additionalProperties": false
                     }

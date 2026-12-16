@@ -6,7 +6,7 @@ use laravel::http::{IntoResponse, Redirect, Request, Response, StatusCode};
 use laravel::inertia::{self, Inertia};
 use serde_json::{Value, json};
 
-use crate::ctx::{Ctx, HOME_APP, SELECTED_TENANT};
+use crate::ctx::{Ctx, HOME_APP};
 
 fn url(name: &str) -> String {
     crate::routes::url(name, &Default::default()).unwrap_or_else(|| "/".to_owned())
@@ -14,26 +14,26 @@ fn url(name: &str) -> String {
 
 pub async fn apps(request: Request) -> laravel::Result<Response> {
     let ctx = Ctx::from(&request).await?;
-    let Some(user) = &ctx.user else {
+    if ctx.user.is_none() {
         laravel::abort!(401);
-    };
+    }
 
     let valid = match ctx.tenant_id() {
-        Some(tenant_id) => user.can_access_tenant(tenant_id).await?,
+        Some(tenant_id) => ctx.can_access_tenant(tenant_id).await?,
         None => false,
     };
     if !valid {
-        let Some(first) = user.accessible_tenant_ids().await?.first().copied() else {
+        let Some(first) = ctx.accessible_tenant_ids().await?.first().copied() else {
             return Ok(Redirect::to(url("noerd.no-tenant")).into_response());
         };
-        ctx.session.put(SELECTED_TENANT, first);
-        user.select_tenant(Some(first)).await?;
+        ctx.select_tenant(Some(first)).await?;
     }
 
     ctx.select_app(Some(HOME_APP));
     let apps = crate::shell::apps(&ctx).await?;
+    let widgets = crate::dashboard_widgets::present(&ctx).await?;
 
-    Ok(inertia::render("noerd/Apps", json!({ "apps": apps, "widgets": [] })).into_response())
+    Ok(inertia::render("noerd/Apps", json!({ "apps": apps, "widgets": widgets })).into_response())
 }
 
 pub async fn open(request: Request) -> laravel::Result<Response> {
@@ -43,19 +43,21 @@ pub async fn open(request: Request) -> laravel::Result<Response> {
         laravel::abort!(403);
     };
 
-    let Some(app) = crate::shell::tenant_apps(tenant_id).await?.into_iter().find(|app| app.name.to_lowercase() == wanted) else {
+    let Some(assigned) = crate::models::apps_of(tenant_id).await?.into_iter().find(|assigned| assigned.app.name.to_lowercase() == wanted) else {
         laravel::abort!(403);
     };
-    if app.is_hidden || !app.is_active {
+    if assigned.is_hidden || !assigned.app.is_active || !crate::shell::can_access_app(&ctx, &assigned.app.name).await? {
         laravel::abort!(403);
     }
-    let Some(target) = crate::routes::url(&app.route, &Default::default()) else {
+    let route = assigned.app.route.clone().unwrap_or_default();
+    if !crate::routes::has(&route) {
         laravel::abort!(404);
-    };
+    }
 
-    ctx.select_app(Some(&app.name));
+    ctx.select_app(Some(&assigned.app.name));
+    let target = crate::routes::url(&route, &Default::default()).unwrap_or_else(|| url("noerd.apps"));
 
-    Ok(Redirect::to(target).status(StatusCode::SEE_OTHER).into_response())
+    Ok(Redirect::to(target).into_response())
 }
 
 #[laravel::input]
@@ -66,41 +68,27 @@ pub struct TenantInput {
 pub async fn switch_tenant(inertia: Inertia, request: Request) -> laravel::Result<Response> {
     let ctx = Ctx::from(&request).await?;
     let input: TenantInput = request.parse()?;
-    let Some(user) = &ctx.user else {
-        laravel::abort!(401);
-    };
-    if !user.can_access_tenant(input.tenant).await? {
+    if !ctx.can_access_tenant(input.tenant).await? {
         laravel::abort!(403);
     }
 
-    ctx.session.put(SELECTED_TENANT, input.tenant);
-    user.select_tenant(Some(input.tenant)).await?;
+    ctx.select_tenant(Some(input.tenant)).await?;
     inertia.clear_history();
 
-    Ok(Redirect::to(switch_target(&ctx, input.tenant).await?).status(StatusCode::SEE_OTHER).into_response())
+    Ok(Redirect::to(switch_target(&ctx, input.tenant).await?).into_response())
 }
 
-/// The page the switch returns to: the page it came from, else the selected
-/// app's start page in the new tenant, else the apps.
+/// The page the switch returns to: the noerd page it came from, else the start page of the tenant.
 async fn switch_target(ctx: &Ctx, tenant_id: i64) -> laravel::Result<String> {
     if let Some(referer) = &ctx.referer {
         let relative = ctx.relative(referer);
         let path = relative.split(['?', '#']).next().unwrap_or_default();
-        if path.trim_matches('/') != "" && path.starts_with('/') {
-            return Ok(path.to_owned());
+        if path.trim_matches('/') != "" && crate::routes::owns_path(path) {
+            return Ok(format!("/{}", path.trim_start_matches('/')));
         }
     }
 
-    if let Some(selected) = ctx.selected_app() {
-        let app = crate::shell::tenant_apps(tenant_id).await?.into_iter().find(|app| app.name.eq_ignore_ascii_case(&selected));
-        if let Some(app) = app.filter(crate::shell::AssignedApp::is_installed)
-            && let Some(target) = crate::routes::url(&app.route, &Default::default())
-        {
-            return Ok(target);
-        }
-    }
-
-    Ok(url("noerd.apps"))
+    crate::tenancy::start_page(ctx, tenant_id).await
 }
 
 pub async fn shell_state(request: Request) -> laravel::Result<Response> {

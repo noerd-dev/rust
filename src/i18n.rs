@@ -6,17 +6,21 @@ use std::sync::{Arc, LazyLock, RwLock};
 
 use serde_json::{Map, Value};
 
-static CATALOGUES: LazyLock<RwLock<Vec<(&'static str, &'static str)>>> = LazyLock::new(Default::default);
+static CATALOGUES: LazyLock<RwLock<Vec<(&'static str, &'static str, &'static str)>>> = LazyLock::new(Default::default);
 static MERGED: LazyLock<RwLock<HashMap<String, Arc<Map<String, Value>>>>> = LazyLock::new(Default::default);
 
-/// Add a package's catalogue of $locale (the JSON text of `{locale}.json`).
-pub fn add(locale: &'static str, json: &'static str) {
-    CATALOGUES.write().expect("translations").push((locale, json));
+/// Add the catalogue of $locale (the JSON text of `{locale}.json`) of the package $package. Packages merge in the
+/// order of their names, a later one winning, as noerd-php merges its packages by their Composer names: name the
+/// package as its PHP twin is named (`noerd/noerd-php`, `noerd/customers-php`).
+pub fn add(package: &'static str, locale: &'static str, json: &'static str) {
+    let mut catalogues = CATALOGUES.write().expect("translations");
+    catalogues.push((package, locale, json));
+    catalogues.sort_by_key(|(package, _, _)| *package);
     MERGED.write().expect("translations").clear();
 }
 
-/// Every translation of $locale, the earlier catalogues winning: the core's
-/// wording stays when a module brings its own (as in noerd-php).
+/// Every translation of $locale: the packages' catalogues, then the project's `lang/{locale}.json`, the later
+/// winning.
 pub fn catalogue(locale: &str) -> Map<String, Value> {
     merged(locale).as_ref().clone()
 }
@@ -27,11 +31,13 @@ fn merged(locale: &str) -> Arc<Map<String, Value>> {
     }
 
     let mut merged = Map::new();
-    for (_, json) in CATALOGUES.read().expect("translations").iter().filter(|(code, _)| *code == locale) {
+    let project = std::fs::read_to_string(format!("lang/{locale}.json")).ok();
+    let catalogues = CATALOGUES.read().expect("translations").clone();
+    let texts = catalogues.iter().filter(|(_, code, _)| *code == locale).map(|(_, _, json)| *json).chain(project.as_deref());
+
+    for json in texts {
         if let Ok(Value::Object(entries)) = serde_json::from_str::<Value>(json) {
-            for (key, value) in entries {
-                merged.entry(key).or_insert(value);
-            }
+            merged.extend(entries);
         }
     }
 

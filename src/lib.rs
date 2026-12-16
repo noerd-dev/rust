@@ -5,24 +5,28 @@
 //! the shell, a list, a detail. Lists and details are driven by the YAML app
 //! configs (`app-configs/{app}/…`).
 
-pub mod app_config;
+pub mod access;
 pub mod app_configs;
 pub mod auth;
 pub mod config;
-pub mod detail;
-pub mod fields;
-pub mod list;
-pub mod resource;
+pub mod counts;
+pub mod dashboard_widgets;
 pub mod ctx;
 pub mod errors;
+pub mod events;
 pub mod format;
+pub mod frame;
 pub mod home;
 pub mod i18n;
+pub mod impersonation;
 pub mod link;
+pub mod middleware;
 pub mod models;
 pub mod provision;
 mod provider;
+pub mod registry;
 pub mod routes;
+pub mod screen_access;
 pub mod shared;
 pub mod shell;
 pub mod table;

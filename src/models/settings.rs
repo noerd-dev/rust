@@ -1,7 +1,7 @@
 use laravel::model::{create, model};
 use laravel::time::Timestamp;
 
-/// The settings of a tenant: currency, locale and the detail theme.
+/// The settings of a tenant: currency, locale and default language (`noerd_settings`).
 #[model]
 pub struct NoerdSettings {
     pub id: i64,
@@ -10,9 +10,6 @@ pub struct NoerdSettings {
     pub currency: String,
     pub locale: Option<String>,
     pub default_language: Option<String>,
-    pub detail_theme: Option<String>,
-    #[default]
-    pub detail_theme_enforced: bool,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
 }
@@ -23,6 +20,6 @@ impl NoerdSettings {
             return Ok(settings);
         }
 
-        create!(NoerdSettings { tenant_id }).await
+        create!(NoerdSettings { tenant_id, currency: "EUR" }).await
     }
 }

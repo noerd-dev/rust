@@ -1,40 +1,82 @@
-//! Where a YAML entry leads (PHP `LinkResolver`): `route:` navigates,
-//! `modalRoute:` opens above the page, `link:` / `url:` leaves for a plain URL.
+//! Where a YAML entry leads (PHP `LinkResolver`): `route:` opens a route — in a modal, on the page or in a new tab
+//! as `in:` says —, `url:` leaves for a plain URL.
 
 use serde_json::{Map, Value, json};
 
-/// The link of the YAML entry $config: `{url, modal, newTab}`, `None` when it
-/// leads nowhere. `$name` arguments are read from $values; $prefix picks the
-/// `newRoute` / `newModalRoute` keys.
-pub fn from_yaml(config: &Value, values: &Value, prefix: &str) -> Option<Value> {
-    let (modal_key, route_key) = if prefix.is_empty() {
-        ("modalRoute".to_owned(), "route".to_owned())
-    } else {
-        (format!("{prefix}ModalRoute"), format!("{prefix}Route"))
+pub const IN: [&str; 3] = ["modal", "page", "tab"];
+
+/// The link of the YAML entry $config: `{url, modal, newTab}`, `None` when it leads nowhere. `$path` arguments are
+/// read from $values; $default_in is how a route opens without an `in:`.
+pub fn from_yaml(config: &Value, values: &Value, default_in: &str) -> Option<Value> {
+    let named = config.get("in").and_then(Value::as_str);
+
+    if let Some(name) = config.get("route").and_then(Value::as_str).filter(|name| !name.is_empty()) {
+        let url = url(name, &arguments(config.get("arguments").unwrap_or(&Value::Null), values))?;
+        return Some(json!({ "url": url, "modal": named.unwrap_or(default_in) == "modal", "newTab": named == Some("tab") }));
+    }
+
+    let url = match config.get("url") {
+        Some(Value::String(text)) if text.starts_with('$') => data_get(values, &text[1..]).cloned(),
+        other => other.cloned(),
     };
-    let arguments = arguments(config.get("arguments").unwrap_or(&Value::Null), values);
 
-    if let Some(name) = config.get(&modal_key).and_then(Value::as_str).filter(|name| !name.is_empty()) {
-        let url = crate::routes::url(name, &arguments)?;
-        return Some(json!({ "url": url, "modal": true, "newTab": false }));
+    match url {
+        Some(Value::String(url)) if !url.is_empty() => Some(json!({ "url": url, "modal": named == Some("modal"), "newTab": named == Some("tab") })),
+        _ => None,
+    }
+}
+
+/// The link of a lookup entry of a list or form (PHP `LinkResolver::ofLookup`).
+pub fn of_lookup(entry: &Value, offered: &[String], base: Option<&str>, id: Option<&str>, values: &Value, scope: &Map<String, Value>) -> Option<Value> {
+    let lookup = entry.get("lookup").and_then(Value::as_str)?;
+    let base = base?;
+    if !offered.iter().any(|name| name == lookup) {
+        return None;
     }
 
-    if let Some(name) = config.get(&route_key).and_then(Value::as_str).filter(|name| !name.is_empty()) {
-        let url = crate::routes::url(name, &arguments)?;
-        return Some(json!({ "url": url, "modal": truthy(config.get("modal")), "newTab": truthy(config.get("newTab")) }));
-    }
+    let mut resolved = arguments(entry.get("arguments").unwrap_or(&Value::Null), values);
+    resolved.insert("lookup".into(), json!(lookup));
+    resolved.extend(scope.clone());
 
-    if prefix.is_empty()
-        && let Some(url) = config.get("link").or_else(|| config.get("url")).and_then(Value::as_str)
-    {
-        let new_tab = match config.get("newTab") {
-            Some(value) => truthy(Some(value)),
-            None => config.get("external").is_some(),
+    let (route, arguments) = match id {
+        None => (format!("{base}.type-lookup"), resolved),
+        Some(id) => {
+            let mut with_id = Map::new();
+            with_id.insert("modelId".into(), json!(id));
+            with_id.extend(resolved);
+            (format!("{base}.lookup"), with_id)
+        }
+    };
+
+    from_yaml(&json!({ "route": route, "arguments": arguments, "in": "tab" }), &Value::Null, "modal")
+}
+
+/// The path of the route $name with $arguments, `None` when it does not exist or its screen does not open. A route
+/// that misses a required parameter falls back to its `.create` sibling.
+pub fn url(name: &str, arguments: &Map<String, Value>) -> Option<String> {
+    let route = crate::routes::find(name)?;
+    let arguments: Map<String, Value> =
+        arguments.iter().filter(|(_, value)| !value.is_null() && value.as_str() != Some("")).map(|(key, value)| (key.clone(), value.clone())).collect();
+
+    let missing = route
+        .uri
+        .split('/')
+        .filter_map(|segment| segment.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')))
+        .any(|parameter| !parameter.ends_with('?') && !arguments.contains_key(parameter));
+
+    if missing {
+        let create = match name.rsplit_once('.') {
+            Some((base, _)) => format!("{base}.create"),
+            None => format!("{name}.create"),
         };
-        return Some(json!({ "url": url, "modal": false, "newTab": new_tab }));
+        return if create != name && crate::routes::has(&create) { url(&create, &arguments) } else { None };
     }
 
-    None
+    if !crate::screen_access::opens(name) {
+        return None;
+    }
+
+    crate::routes::url(name, &arguments)
 }
 
 /// The YAML `arguments:` with every `$path` value read from $values.

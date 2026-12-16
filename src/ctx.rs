@@ -37,6 +37,8 @@ pub struct Ctx {
     pub expects_data: bool,
     /// The browser runs on a Mac: shortcut badges show ⌘ and ⌥.
     pub mac: bool,
+    /// The selected tenant: the person's setting, the session's while an impersonation pins it.
+    selected_tenant: std::sync::Arc<std::sync::RwLock<Option<i64>>>,
 }
 
 impl Ctx {
@@ -44,8 +46,11 @@ impl Ctx {
         let session = request.session()?.clone();
         let user = request.user::<NoerdUser>().await?;
         let locale = match &user {
-            Some(user) => locale_of(user.id).await?,
-            None => "en".to_owned(),
+            Some(user) => {
+                let tenant = crate::tenancy::selected_tenant_id(&session, Some(user)).await?;
+                offered_locale(&user.locale().await?, crate::tenancy::current().or(tenant)).await?
+            }
+            None => app_locale(),
         };
         let method = request.method().as_str().to_owned();
         let route = request.current_route().and_then(|route| crate::routes::name_of(&method, route.uri()));
@@ -55,6 +60,7 @@ impl Ctx {
             _ => None,
         };
         let expects_data = request.wants_json() && request.header("x-inertia").is_none();
+        let selected_tenant = crate::tenancy::selected_tenant_id(&session, user.as_ref()).await?;
 
         Ok(Self {
             session,
@@ -69,6 +75,7 @@ impl Ctx {
             origin: request.origin(),
             expects_data,
             mac: request.header("user-agent").is_some_and(|agent| agent.contains("Mac")),
+            selected_tenant: std::sync::Arc::new(std::sync::RwLock::new(selected_tenant)),
         })
     }
 
@@ -82,20 +89,63 @@ impl Ctx {
         crate::i18n::translate_with(&self.locale, key, replacements)
     }
 
+    /// The tenant the request works in: an explicit context first, else the selected tenant (PHP `currentTenantId`).
     pub fn tenant_id(&self) -> Option<i64> {
-        self.session.get::<i64>(SELECTED_TENANT)
+        crate::tenancy::current().or_else(|| *self.selected_tenant.read().expect("selected tenant"))
     }
 
     pub fn selected_app(&self) -> Option<String> {
-        self.session.get::<String>(SELECTED_APP)
+        crate::tenancy::selected_app(&self.session)
     }
 
     pub fn select_app(&self, app: Option<&str>) {
-        match app {
-            Some(app) if app.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') => self.session.put(SELECTED_APP, app),
-            Some(_) => {}
-            None => self.session.forget(SELECTED_APP),
+        crate::tenancy::select_app(&self.session, app);
+    }
+
+    /// Select the tenant $tenant_id (and remember it for the person's next sign-in).
+    pub async fn select_tenant(&self, tenant_id: Option<i64>) -> laravel::Result<()> {
+        crate::tenancy::select_tenant(&self.session, self.user.as_ref(), tenant_id).await?;
+        *self.selected_tenant.write().expect("selected tenant") = tenant_id;
+        Ok(())
+    }
+
+    /// Whether an administrator acts as the person.
+    pub fn impersonating(&self) -> bool {
+        crate::impersonation::active(&self.session)
+    }
+
+    /// The tenants the person may work in — while someone acts as them only
+    /// the tenant the impersonation started in.
+    pub async fn accessible_tenant_ids(&self) -> laravel::Result<Vec<i64>> {
+        let Some(user) = &self.user else {
+            return Ok(Vec::new());
+        };
+        let ids = user.accessible_tenant_ids().await?;
+
+        Ok(match self.pinned_tenant(user) {
+            Some(pinned) => ids.into_iter().filter(|id| *id == pinned).collect(),
+            None => ids,
+        })
+    }
+
+    /// Whether the person may work in the tenant $tenant_id.
+    pub async fn can_access_tenant(&self, tenant_id: i64) -> laravel::Result<bool> {
+        let Some(user) = &self.user else {
+            return Ok(false);
+        };
+        if let Some(pinned) = self.pinned_tenant(user)
+            && pinned != tenant_id
+        {
+            return Ok(false);
         }
+
+        user.can_access_tenant(tenant_id).await
+    }
+
+    /// The tenant an impersonation pins the memberships of $user to.
+    fn pinned_tenant(&self, user: &crate::NoerdUser) -> Option<i64> {
+        (!user.super_admin && crate::impersonation::is_impersonated(&self.session, user.id))
+            .then(|| crate::impersonation::pinned_tenant_id(&self.session).unwrap_or(0))
     }
 
     pub fn user_id(&self) -> Option<i64> {
@@ -124,6 +174,12 @@ impl Ctx {
         let (Some(user), Some(tenant_id)) = (&self.user, self.tenant_id()) else {
             return Ok(None);
         };
+
+        if let Some(pinned) = self.pinned_tenant(user)
+            && pinned != tenant_id
+        {
+            return Ok(None);
+        }
 
         user.profile_in(tenant_id).await
     }
@@ -158,4 +214,26 @@ pub async fn locale_of(user_id: i64) -> laravel::Result<String> {
     let locale: Option<Option<String>> = db::table("noerd_user_settings").filter(col("user_id").eq(user_id)).value("locale").await?;
 
     Ok(locale.flatten().filter(|locale| !locale.is_empty()).unwrap_or_else(|| "en".to_owned()))
+}
+
+/// The locale of the application (`APP_LOCALE`, `en`).
+pub fn app_locale() -> String {
+    std::env::var("APP_LOCALE").ok().filter(|locale| !locale.is_empty()).unwrap_or_else(|| "en".to_owned())
+}
+
+/// $locale while the tenant offers it, else the tenant's first active
+/// language (PHP `SetUserLocale::offered`).
+pub async fn offered_locale(locale: &str, tenant_id: Option<i64>) -> laravel::Result<String> {
+    let Some(tenant_id) = tenant_id else {
+        return Ok(locale.to_owned());
+    };
+    let codes: Vec<String> = db::table("noerd_languages")
+        .filter(col("tenant_id").eq(tenant_id) & col("is_active").eq(true))
+        .order_by(col("is_default").desc())
+        .order_by("sort_order")
+        .order_by("id")
+        .pluck("code")
+        .await?;
+
+    Ok(if codes.is_empty() || codes.iter().any(|code| code == locale) { locale.to_owned() } else { codes[0].clone() })
 }

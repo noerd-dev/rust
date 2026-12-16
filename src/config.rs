@@ -13,7 +13,7 @@ fn text(key: &str, default: &str) -> String {
 
 /// Whether the installation runs several tenants (`noerd.tenants.multiple`).
 pub fn tenants_multiple() -> bool {
-    flag("NOERD_MULTIPLE_TENANTS", true)
+    flag("NOERD_MULTIPLE_TENANTS", false)
 }
 
 /// Whether administrators may create tenants (`noerd.features.new_tenant`).
@@ -23,12 +23,12 @@ pub fn new_tenant() -> bool {
 
 /// Whether people sign in with a password (`noerd.features.password_login`).
 pub fn password_login() -> bool {
-    flag("NOERD_FEATURE_PASSWORD_LOGIN", true)
+    flag("NOERD_PASSWORD_LOGIN", true)
 }
 
 /// Whether people sign in with a username instead of an e-mail address.
 pub fn username_login() -> bool {
-    flag("NOERD_FEATURE_USERNAME_LOGIN", false)
+    flag("NOERD_USERNAME_LOGIN", false)
 }
 
 pub fn hide_app_bar() -> bool {

@@ -1,4 +1,4 @@
-use laravel::db::AnyTransaction;
+use laravel::db::{AnyTransaction, Driver};
 
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     tx.schema()
@@ -10,7 +10,17 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.text("user_agent").nullable();
             table.boolean("remember").default(false);
             table.timestamp("created_at").nullable();
+
             table.index(["user_id", "created_at"]);
         })
-        .await
+        .await?;
+
+    // PHP's schema has a MySQL `timestamp` column; the schema builder writes `datetime` there.
+    if matches!(tx.driver(), Driver::MySql | Driver::MariaDb) {
+        tx.query("ALTER TABLE `noerd_logins` MODIFY `created_at` timestamp NULL")
+            .statement()
+            .await?;
+    }
+
+    Ok(())
 }

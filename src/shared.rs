@@ -36,14 +36,18 @@ pub async fn shared_props(request: &Request) -> laravel::Result<Props> {
 
 /// The shared props of a page outside every session — a URL no route
 /// answers, which noerd-php renders before it knows who asks.
-pub fn anonymous(mac: bool) -> Value {
-    json!({
-        "app": application(&std::env::var("APP_LOCALE").unwrap_or_else(|_| "en".to_owned()), mac),
-        "auth": { "user": null },
-        "tenant": null,
-        "shell": null,
-        "translations": [],
-    })
+pub fn anonymous(mac: bool) -> Props {
+    let locale = std::env::var("APP_LOCALE").unwrap_or_else(|_| "en".to_owned());
+    let mut props = Props::new();
+
+    props.insert("app", application(&locale, mac));
+    props.insert("auth", json!({ "user": null }));
+    props.insert("tenant", Value::Null);
+    props.insert("shell", Value::Null);
+    let once = format!("translations.{locale}");
+    props.insert("translations", inertia::lazy(async move || translations(&locale)).once_as(once));
+
+    props
 }
 
 fn application(locale: &str, mac: bool) -> Value {
@@ -87,7 +91,7 @@ async fn tenant(ctx: &Ctx) -> laravel::Result<Value> {
         return Ok(Value::Null);
     };
 
-    let name: Option<String> = laravel::db::table("tenants").filter(laravel::db::col("id").eq(tenant_id)).value("name").await?;
+    let name: Option<String> = laravel::db::table("noerd_tenants").filter(laravel::db::col("id").eq(tenant_id)).value("name").await?;
 
     Ok(name.map_or(Value::Null, |name| json!({ "id": tenant_id, "name": name })))
 }
@@ -99,13 +103,43 @@ fn translations(locale: &str) -> Value {
     if catalogue.is_empty() { json!([]) } else { Value::Object(catalogue) }
 }
 
-/// The colors of the brand as custom properties (PHP `BrandService::stylesheet`).
+/// The brand presets of noerd (PHP `noerd.brand.presets`).
+const BRAND_PRESETS: [(&str, [&str; 10]); 2] = [
+    ("default", ["#f9f9f9", "#fafafa", "#f5f5f5", "#000", "#fff", "#ffffff", "#374151", "#fecaca", "#374151", "#000"]),
+    ("white", ["#ffffff", "#ffffff", "#f5f5f5", "#000", "#fff", "#ffffff", "#374151", "#fecaca", "#374151", "#000"]),
+];
+
+const BRAND_KEYS: [&str; 10] = [
+    "brand-bg",
+    "brand-navi",
+    "brand-navi-hover",
+    "brand-primary",
+    "brand-primary-text",
+    "brand-secondary",
+    "brand-secondary-text",
+    "brand-danger",
+    "brand-danger-text",
+    "brand-border",
+];
+
+/// The colors of the brand as custom properties (PHP `BrandService::stylesheet`): the preset `NOERD_BRAND`
+/// (`noerd.brand.active`), each color overridable as `NOERD_BRAND_{KEY}` (`noerd.brand.overrides`).
 pub fn brand_stylesheet() -> String {
+    let active = std::env::var("NOERD_BRAND").unwrap_or_else(|_| "default".to_owned());
+    let preset = BRAND_PRESETS.iter().find(|(name, _)| *name == active).unwrap_or(&BRAND_PRESETS[0]).1;
     let check = "url(\"data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='%23fff' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12.207 4.793a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-2-2a1 1 0 011.414-1.414L6.5 9.086l4.293-4.293a1 1 0 011.414 0z'/%3e%3c/svg%3e\")";
 
-    format!(
-        ":root {{ --color-brand-bg: #f9f9f9; --color-brand-navi: #fafafa; --color-brand-navi-hover: #f5f5f5; --color-brand-primary: #000; --color-brand-primary-text: #fff; --color-brand-secondary: #ffffff; --color-brand-secondary-text: #374151; --color-brand-danger: #fecaca; --color-brand-danger-text: #374151; --color-brand-border: #000; --noerd-checkbox-check: {check}; }}\n"
-    )
+    let colors: Vec<String> = BRAND_KEYS
+        .iter()
+        .zip(preset)
+        .map(|(key, color)| {
+            let variable = format!("NOERD_{}", key.to_uppercase().replace('-', "_"));
+            let color = std::env::var(variable).ok().filter(|value| !value.is_empty()).unwrap_or_else(|| (*color).to_owned());
+            format!("--color-{key}: {color};")
+        })
+        .collect();
+
+    format!(":root {{ {} --noerd-checkbox-check: {check}; }}\n", colors.join(" "))
 }
 
 /// The cache-busting version of the brand stylesheet.
@@ -116,7 +150,7 @@ pub fn brand_version() -> String {
 
 pub async fn brand_css() -> Response {
     (
-        [("content-type", "text/css; charset=utf-8"), ("cache-control", "public, max-age=31536000, immutable")],
+        [("content-type", "text/css; charset=utf-8"), ("cache-control", "immutable, max-age=31536000, public")],
         brand_stylesheet(),
     )
         .into_response()

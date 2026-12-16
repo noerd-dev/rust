@@ -2,7 +2,7 @@ use laravel::container::Registrar;
 use laravel::foundation::ServiceProvider;
 
 use crate::route;
-use crate::tenancy::{ensure_tenant_membership, noerd_authenticate, redirect_if_noerd_authenticated};
+use crate::middleware::{ensure_tenant_membership, follow_tenant_selection, noerd_authenticate, redirect_if_noerd_authenticated};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -20,8 +20,8 @@ impl ServiceProvider for NoerdServiceProvider {
         app.migrations().add(migrations());
         app.routing().assets("noerd", laravel::embed!("public"));
 
-        crate::app_config::add_root(concat!(env!("CARGO_MANIFEST_DIR"), "/app-configs"));
-        crate::i18n::add("de", include_str!("../resources/lang/de.json"));
+        crate::app_configs::loader::add_module_root(concat!(env!("CARGO_MANIFEST_DIR"), "/app-configs"));
+        crate::i18n::add("noerd/noerd-php", "de", include_str!("../resources/lang/de.json"));
 
         app.routing().web(|router| {
             route!(router, get, "noerd.brand.css", "/noerd/brand.css", crate::shared::brand_css);
@@ -41,10 +41,13 @@ impl ServiceProvider for NoerdServiceProvider {
             });
 
             router.middleware(noerd_authenticate).middleware(ensure_tenant_membership).group(|router| {
-                route!(router, get, "noerd.apps", "/noerd/apps", crate::home::apps);
-                route!(router, post, "noerd.apps.open", "/noerd/apps/{app}", crate::home::open);
                 route!(router, post, "noerd.tenant.switch", "/noerd/tenant", crate::home::switch_tenant);
-                route!(router, post, "noerd.shell.state", "/noerd/shell/state", crate::home::shell_state);
+
+                router.middleware(follow_tenant_selection).group(|router| {
+                    route!(router, get, "noerd.apps", "/noerd/apps", crate::home::apps);
+                    route!(router, post, "noerd.apps.open", "/noerd/apps/{app}", crate::home::open);
+                    route!(router, post, "noerd.shell.state", "/noerd/shell/state", crate::home::shell_state);
+                });
             });
         });
     }

@@ -49,6 +49,7 @@ pub async fn login_page(request: Request) -> laravel::Result<Response> {
             "usernameLogin": username_login,
             "forgotPasswordUrl": if password_login { crate::routes::url("noerd.password.request", &Default::default()) } else { None },
             "status": ctx.session.get::<String>("status"),
+            "entries": crate::registry::shell::login_entries(&ctx).await,
         }),
     )
     .into_response())
@@ -105,45 +106,61 @@ pub async fn login(auth: Auth<NoerdUser>, inertia: Inertia, request: Request) ->
     };
 
     rate_limit::clear(&key).await?;
-    auth.login(&user).remember(input.remember).await?;
+    sign_in(&auth, &request, &user, input.remember).await?;
 
-    let session = request.session()?;
-    let selected = user.settings().await?.selected_tenant_id;
-    if let Some(tenant_id) = selected
-        && user.can_access_tenant(tenant_id).await?
-    {
-        session.put(crate::ctx::SELECTED_TENANT, tenant_id);
-    }
-
-    let target = match session.pull::<String>(INTENDED_URL) {
+    let ctx = Ctx::from(&request).await?;
+    let target = match ctx.session.pull::<String>(INTENDED_URL) {
         Some(intended) => intended,
-        None => landing_page(&user).await?,
+        None => landing_page(&ctx).await?,
     };
 
     Ok(Redirect::to(target).into_response())
 }
 
-/// Where a person lands after signing in (PHP `LandingPage::path`): the apps,
-/// or straight into the only app of a person who is no administrator.
-async fn landing_page(user: &NoerdUser) -> laravel::Result<String> {
+/// Sign $user in and record the login (PHP guard `login` and the `RecordLogin` listener).
+pub async fn sign_in(auth: &Auth<NoerdUser>, request: &Request, user: &NoerdUser, remember: bool) -> laravel::Result<()> {
+    auth.login(user).remember(remember).await?;
+
+    let session = request.session()?;
+    let agent: String = request.header("user-agent").unwrap_or_default().chars().take(1000).collect();
+    laravel::db::table("noerd_logins")
+        .insert(laravel::db::values! {
+            user_id: user.id,
+            impersonated_by_id: crate::impersonation::impersonator_id(session),
+            ip_address: request.ip().to_string(),
+            user_agent: if agent.is_empty() { None } else { Some(agent) },
+            remember: remember,
+            created_at: laravel::now(),
+        })
+        .await?;
+
+    Ok(())
+}
+
+/// Where a person lands after signing in (PHP `LandingPage::path`): the apps, or straight into the only app of a
+/// person who is no administrator.
+async fn landing_page(ctx: &Ctx) -> laravel::Result<String> {
     let home = url("noerd.apps");
 
-    if user.super_admin {
+    if ctx.user.is_none() || ctx.is_admin().await? {
         return Ok(home);
     }
-
-    let Some(tenant_id) = user.accessible_tenant_ids().await?.first().copied() else {
+    let Some(tenant_id) = ctx.tenant_id() else {
         return Ok(home);
     };
 
-    if user.is_admin_of(tenant_id).await? {
-        return Ok(home);
+    let mut apps = Vec::new();
+    for assigned in crate::models::apps_of(tenant_id).await? {
+        if !assigned.is_hidden && assigned.app.is_active && assigned.app.is_installed() && crate::shell::can_access_app(ctx, &assigned.app.name).await? {
+            apps.push(assigned.app);
+        }
     }
 
-    let apps: Vec<_> = crate::shell::tenant_apps(tenant_id).await?.into_iter().filter(|app| !app.is_hidden && app.is_installed()).collect();
-
     match apps.as_slice() {
-        [only] => Ok(crate::routes::url(&only.route, &Default::default()).unwrap_or(home)),
+        [only] => {
+            ctx.select_app(Some(&only.name));
+            Ok(crate::routes::url(only.route.as_deref().unwrap_or_default(), &Default::default()).unwrap_or(home))
+        }
         _ => Ok(home),
     }
 }

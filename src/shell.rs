@@ -1,34 +1,23 @@
-//! The shell around every page of a signed-in person (PHP `ShellPresenter`):
-//! the apps of the tenant, the navigation of the selected app, the tenants to
-//! switch to, the quick menu, the banners and the URLs the shell posts to.
+//! The shell around every page of a signed-in person (PHP `ShellPresenter`, `NavigationService`,
+//! `NavigationSubmenus`, `ShellState`): the apps of the tenant, the navigation of the selected app, the tenants to
+//! switch to, the quick menu, the top bar, the banners and the URLs the shell posts to.
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, LazyLock, RwLock};
 
 use laravel::db::{self, col};
 use serde_json::{Map, Value, json};
 
+use crate::access::Actor;
+use crate::app_configs::loader;
 use crate::ctx::{Ctx, HOME_APP};
 use crate::link::truthy;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-type QuickMenuProps = Arc<dyn Fn(Ctx) -> BoxFuture<'static, laravel::Result<Option<Value>>> + Send + Sync>;
+/// The number of tenants from which the switcher offers a search.
+pub const TENANT_SEARCH_THRESHOLD: usize = 8;
 
-static QUICK_MENU: LazyLock<RwLock<Vec<(String, QuickMenuProps)>>> = LazyLock::new(Default::default);
-
-/// Register the quick menu entry $key: its props, `None` to leave it out.
-pub fn register_quick_menu<F, Fut>(key: &str, props: F)
-where
-    F: Fn(Ctx) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = laravel::Result<Option<Value>>> + Send + 'static,
-{
-    let props: QuickMenuProps = Arc::new(move |ctx| Box::pin(props(ctx)));
-    QUICK_MENU.write().expect("quick menu").push((key.to_owned(), props));
-}
-
-/// The session keys of what the person folded away.
 const SIDEBAR_HIDDEN: &str = "hide_sidebar";
 const APP_BAR_HIDDEN: &str = "hide_appbar";
 const BLOCK_HIDDEN: &str = "navi_hidden_";
@@ -57,63 +46,29 @@ fn hidden(ctx: &Ctx, key: &str) -> bool {
     ctx.session.get::<Value>(key).is_some_and(|value| truthy(Some(&value)))
 }
 
-/// One app of the selected tenant, as its row and pivot.
-#[derive(Clone, Debug)]
-pub struct AssignedApp {
-    pub id: i64,
-    pub name: String,
-    pub title: String,
-    pub icon: String,
-    pub route: String,
-    pub is_active: bool,
-    pub is_hidden: bool,
-    pub sort_order: i64,
+fn actor(ctx: &Ctx) -> Option<Actor> {
+    ctx.user.as_ref().map(|user| Actor { id: user.id, super_admin: user.super_admin })
 }
 
-impl AssignedApp {
-    /// The app's module is installed here: its route is registered.
-    pub fn is_installed(&self) -> bool {
-        !self.route.is_empty() && crate::routes::has(&self.route)
+/// Whether the person may use the app $app (PHP `AccessHelper::canAccessApp`).
+pub async fn can_access_app(ctx: &Ctx, app: &str) -> laravel::Result<bool> {
+    let (Some(actor), Some(tenant_id)) = (actor(ctx), ctx.tenant_id()) else {
+        return Ok(false);
+    };
+
+    crate::access::can_access_app(&actor, tenant_id, app).await
+}
+
+/// Whether the tenant holds one of $apps and the person may use it (PHP `AccessHelper::canUseApp`).
+pub async fn can_use_app(ctx: &Ctx, apps: &[String]) -> laravel::Result<bool> {
+    let (Some(actor), Some(tenant_id)) = (actor(ctx), ctx.tenant_id()) else {
+        return Ok(false);
+    };
+    if !ctx.can_access_tenant(tenant_id).await? {
+        return Ok(false);
     }
-}
 
-/// The active apps assigned to the tenant $tenant_id, in their order.
-pub async fn tenant_apps(tenant_id: i64) -> laravel::Result<Vec<AssignedApp>> {
-    let rows = crate::table::rows(
-        &db::table("tenant_apps")
-            .join("tenant_app", col("tenant_app.tenant_app_id").eq(col("tenant_apps.id")))
-            .select([
-                "tenant_apps.id",
-                "tenant_apps.name",
-                "tenant_apps.title",
-                "tenant_apps.icon",
-                "tenant_apps.route",
-                "tenant_apps.is_active",
-                "tenant_app.is_hidden",
-                "tenant_app.sort_order",
-            ])
-            .filter(col("tenant_app.tenant_id").eq(tenant_id) & col("tenant_apps.is_active").eq(true))
-            .order_by("tenant_app.sort_order"),
-    )
-    .await?;
-
-    Ok(rows
-        .into_iter()
-        .map(|row| AssignedApp {
-            id: row.get("id").and_then(Value::as_i64).unwrap_or_default(),
-            name: text(&row, "name"),
-            title: text(&row, "title"),
-            icon: text(&row, "icon"),
-            route: text(&row, "route"),
-            is_active: truthy(row.get("is_active")),
-            is_hidden: truthy(row.get("is_hidden")),
-            sort_order: row.get("sort_order").and_then(Value::as_i64).unwrap_or_default(),
-        })
-        .collect())
-}
-
-fn text(row: &Map<String, Value>, key: &str) -> String {
-    row.get(key).and_then(Value::as_str).unwrap_or_default().to_owned()
+    crate::access::can_use_app(&actor, tenant_id, apps).await
 }
 
 /// The apps of the selected tenant the person may open (PHP `ShellPresenter::apps`).
@@ -122,31 +77,24 @@ pub async fn apps(ctx: &Ctx) -> laravel::Result<Vec<Value>> {
         return Ok(Vec::new());
     };
 
-    Ok(tenant_apps(tenant_id)
-        .await?
-        .into_iter()
-        .filter(|app| !app.is_hidden && app.is_installed())
-        .map(|app| {
-            json!({
-                "id": app.id,
-                "name": app.name,
-                "title": app.title,
-                "icon": app.icon,
-                "isActive": app.is_active,
-                "url": crate::routes::url_with("noerd.apps.open", &[("app", json!(app.name))]),
-            })
-        })
-        .collect())
-}
+    let mut apps = Vec::new();
+    for assigned in crate::models::apps_of(tenant_id).await? {
+        let app = assigned.app;
+        if assigned.is_hidden || !can_access_app(ctx, &app.name).await? || !app.is_installed() {
+            continue;
+        }
 
-/// Whether the tenant $tenant_id uses one of $apps (PHP `AccessHelper::canUseApp`).
-pub async fn uses_app(tenant_id: Option<i64>, apps: &[String]) -> laravel::Result<bool> {
-    let Some(tenant_id) = tenant_id else {
-        return Ok(false);
-    };
+        apps.push(json!({
+            "id": app.id,
+            "name": app.name,
+            "title": app.title,
+            "icon": app.icon,
+            "isActive": app.is_active,
+            "url": crate::routes::url_with("noerd.apps.open", &[("app", json!(app.name))]),
+        }));
+    }
 
-    let assigned = tenant_apps(tenant_id).await?;
-    Ok(apps.iter().any(|app| assigned.iter().any(|assigned| assigned.name.eq_ignore_ascii_case(app))))
+    Ok(apps)
 }
 
 /// The shell of a full page.
@@ -156,8 +104,8 @@ pub async fn present(ctx: &Ctx) -> laravel::Result<Value> {
     };
 
     let is_admin = ctx.is_admin().await?;
-    let blocks = block_menus(ctx);
-    let impersonating = crate::auth::impersonating(ctx);
+    let blocks = blocks(ctx).await?;
+    let impersonating = ctx.impersonating();
 
     Ok(json!({
         "showSidebar": !hidden(ctx, SIDEBAR_HIDDEN),
@@ -167,9 +115,8 @@ pub async fn present(ctx: &Ctx) -> laravel::Result<Value> {
         "appsWidth": crate::config::apps_width(),
         "homeApp": HOME_APP,
         "selectedApp": ctx.selected_app(),
-        "appVersion": crate::config::app_version(),
         "apps": apps(ctx).await?,
-        "navigation": if blocks.is_empty() { Value::Null } else { navigation(ctx, &blocks) },
+        "navigation": if blocks.is_empty() { Value::Null } else { navigation(ctx, &blocks).await? },
         "user": {
             "initials": user.initials(),
             "isAdmin": is_admin,
@@ -178,6 +125,7 @@ pub async fn present(ctx: &Ctx) -> laravel::Result<Value> {
         },
         "tenants": if shows_switcher(ctx, is_admin).await? { tenants(ctx, is_admin).await? } else { Value::Null },
         "quickMenu": quick_menu(ctx).await?,
+        "topBar": crate::registry::shell::top_bar_entries(ctx).await?,
         "banners": {
             "environment": environment_banner(ctx),
             "impersonation": if impersonating {
@@ -195,17 +143,26 @@ pub async fn present(ctx: &Ctx) -> laravel::Result<Value> {
     }))
 }
 
+/// Whether the installation holds several tenants or may get more (PHP `Tenancy::multiple`).
+pub async fn multiple_tenants() -> laravel::Result<bool> {
+    if crate::config::tenants_multiple() {
+        return Ok(true);
+    }
+
+    Ok(db::table("noerd_tenants").count().await? > 1)
+}
+
 /// Whether the person may create tenants (PHP `Tenancy::mayCreateTenant`).
 pub fn may_create_tenant(is_admin: bool) -> bool {
-    crate::config::tenants_multiple() && is_admin && crate::config::new_tenant()
+    crate::config::tenants_multiple() && is_admin
 }
 
 async fn shows_switcher(ctx: &Ctx, is_admin: bool) -> laravel::Result<bool> {
-    let Some(user) = &ctx.user else {
+    if !multiple_tenants().await? {
         return Ok(false);
-    };
+    }
 
-    Ok(crate::config::tenants_multiple() && (user.accessible_tenant_ids().await?.len() > 1 || may_create_tenant(is_admin)))
+    Ok(ctx.accessible_tenant_ids().await?.len() > 1 || (may_create_tenant(is_admin) && crate::registry::shell::has_tenant_creation()))
 }
 
 async fn tenants(ctx: &Ctx, is_admin: bool) -> laravel::Result<Value> {
@@ -213,11 +170,11 @@ async fn tenants(ctx: &Ctx, is_admin: bool) -> laravel::Result<Value> {
         return Ok(Value::Null);
     };
 
-    let ids = user.accessible_tenant_ids().await?;
+    let ids = ctx.accessible_tenant_ids().await?;
     let rows = if ids.is_empty() {
         Vec::new()
     } else {
-        crate::table::rows(&db::table("tenants").select(["id", "name"]).filter(col("id").is_in(&ids)).order_by("id")).await?
+        crate::table::rows(&db::table("noerd_tenants").select(["id", "name"]).filter(col("id").is_in(&ids)).order_by("id")).await?
     };
     let selected = ctx.tenant_id();
     let items: Vec<Value> = rows.iter().map(|row| json!({ "id": row.get("id"), "name": row.get("name") })).collect();
@@ -226,45 +183,55 @@ async fn tenants(ctx: &Ctx, is_admin: bool) -> laravel::Result<Value> {
         .find(|row| row.get("id").and_then(Value::as_i64) == selected)
         .and_then(|row| row.get("name").and_then(Value::as_str))
         .map_or_else(|| ctx.t("Tenant"), str::to_owned);
+    let create_url = if may_create_tenant(is_admin) { crate::registry::shell::tenant_creation_url(ctx, user).await } else { None };
 
     Ok(json!({
         "items": items,
         "selectedId": selected,
         "currentName": current,
-        "showSearch": rows.len() >= 8,
-        "createUrl": if may_create_tenant(is_admin) { crate::routes::url("noerd.create-tenant", &Map::new()) } else { None },
+        "showSearch": rows.len() >= TENANT_SEARCH_THRESHOLD,
+        "createUrl": create_url,
     }))
 }
 
 async fn quick_menu(ctx: &Ctx) -> laravel::Result<Vec<Value>> {
-    let Some(config) = crate::app_config::quick_menu() else {
-        return Ok(Vec::new());
-    };
-
-    let registered: Vec<(String, QuickMenuProps)> = QUICK_MENU.read().expect("quick menu").clone();
     let mut buttons = Vec::new();
 
-    for button in config.get("buttons").and_then(Value::as_array).into_iter().flatten() {
-        let Some(key) = button.get("key").or_else(|| button.get("component")).and_then(Value::as_str) else {
+    for button in quick_menu_buttons() {
+        let Some(key) = button.get("key").and_then(Value::as_str) else {
             continue;
         };
-        let Some((_, props)) = registered.iter().find(|(known, _)| known == key) else {
-            continue;
-        };
-
-        let mut apps: Vec<String> = button.get("app").and_then(Value::as_str).map(str::to_owned).into_iter().collect();
-        apps.extend(button.get("apps").and_then(Value::as_array).into_iter().flatten().map(crate::routes::scalar));
-
-        if !apps.is_empty() && !uses_app(ctx.tenant_id(), &apps).await? {
+        if !crate::registry::shell::has_quick_menu(key) {
             continue;
         }
 
-        if let Some(props) = props(ctx.clone()).await? {
+        let mut apps: Vec<String> = button.get("app").map(crate::routes::scalar).into_iter().collect();
+        apps.extend(button.get("apps").and_then(Value::as_array).into_iter().flatten().map(crate::routes::scalar));
+
+        if let Some(policy) = button.get("policy").map(crate::routes::scalar)
+            && !crate::access::passes_gate(ctx, &policy).await?
+        {
+            continue;
+        }
+        if !apps.is_empty() && !can_use_app(ctx, &apps).await? {
+            continue;
+        }
+
+        if let Some(props) = crate::registry::shell::quick_menu_props(ctx, key).await? {
             buttons.push(json!({ "key": key, "props": props }));
         }
     }
 
     Ok(buttons)
+}
+
+/// The buttons of `app-configs/quick-menu.yml` (PHP `QuickMenuConfig::buttons`).
+pub fn quick_menu_buttons() -> Vec<Value> {
+    loader::root_file("quick-menu")
+        .get("buttons")
+        .and_then(Value::as_array)
+        .map(|buttons| buttons.iter().filter(|button| button.is_object()).cloned().collect())
+        .unwrap_or_default()
 }
 
 fn environment_banner(ctx: &Ctx) -> Value {
@@ -279,135 +246,171 @@ fn environment_banner(ctx: &Ctx) -> Value {
     json!({ "environment": environment, "label": ctx.t(label) })
 }
 
-/// The block menus of the selected app's navigation: dynamic blocks filled,
-/// entries without a target dropped, each block's folded state read.
-pub fn block_menus(ctx: &Ctx) -> Vec<Value> {
-    let Some(app) = ctx.selected_app() else {
-        return Vec::new();
+/// The navigation of the selected app: `source:` blocks expanded, entries without a target dropped, each block's
+/// folded state read (PHP `NavigationService`).
+pub async fn blocks(ctx: &Ctx) -> laravel::Result<Vec<Value>> {
+    let Some(app) = ctx.selected_app().map(|app| app.to_lowercase()) else {
+        return Ok(Vec::new());
     };
-    let Some(navigation) = crate::app_config::navigation(&app) else {
-        return Vec::new();
-    };
-    let Some(blocks) = navigation.get(0).and_then(|app| app.get("blockMenus")).and_then(Value::as_array) else {
-        return Vec::new();
+    let Some(blocks) = loader::navigation_blocks(&app) else {
+        return Ok(Vec::new());
     };
 
-    blocks
-        .iter()
-        .map(|block| {
-            let mut block = block.clone();
-            let Some(map) = block.as_object_mut() else {
-                return block;
-            };
+    let mut processed = Vec::new();
+    for block in blocks.into_iter().filter(Value::is_object) {
+        let mut block = block;
+        let Some(map) = block.as_object_mut() else {
+            continue;
+        };
 
-            if let Some(dynamic) = map.remove("dynamic").and_then(|value| value.as_str().map(str::to_owned)) {
-                map.insert("navigations".to_owned(), Value::Array(dynamic_entries(&dynamic)));
+        if let Some(source) = map.get("source").and_then(Value::as_str).map(str::to_owned)
+            && let Some(items) = crate::registry::dynamic_navigation(ctx, &source).await?
+        {
+            let entries = only_named(items, map.get("only"));
+            if entries.is_empty() {
+                continue;
             }
+            map.insert("entries".into(), Value::Array(entries));
+        }
 
-            let entries: Vec<Value> = map.get("navigations").and_then(Value::as_array).into_iter().flatten().filter(|entry| shows_entry(ctx, entry)).cloned().collect();
-            map.insert("navigations".to_owned(), Value::Array(entries));
+        map.remove("source");
+        map.remove("only");
 
-            let title = map.get("title").map(crate::routes::scalar).unwrap_or_default();
-            map.insert("show".to_owned(), Value::Bool(!hidden(ctx, &format!("{BLOCK_HIDDEN}{title}"))));
+        let entries = match map.get("entries") {
+            Some(Value::Array(entries)) => entries.clone(),
+            _ => Vec::new(),
+        };
+        let mut kept = Vec::new();
+        for entry in entries {
+            if shows_entry(ctx, &entry).await? {
+                kept.push(entry);
+            }
+        }
+        map.insert("entries".into(), Value::Array(kept));
 
-            block
-        })
-        .collect()
+        let title = map.get("title").map(crate::routes::scalar).unwrap_or_default();
+        map.insert("show".into(), Value::Bool(!hidden(ctx, &format!("{BLOCK_HIDDEN}{title}"))));
+
+        processed.push(block);
+    }
+
+    Ok(processed)
 }
 
-fn dynamic_entries(kind: &str) -> Vec<Value> {
-    if kind != "setup-collections" || !crate::routes::has("noerd.setup-collections.index") {
-        return Vec::new();
-    }
+fn only_named(items: Vec<Value>, only: Option<&Value>) -> Vec<Value> {
+    let Some(only) = only.filter(|only| !only.is_null()) else {
+        return items;
+    };
+    let names: Vec<String> = match only {
+        Value::Array(names) => names.iter().map(crate::routes::scalar).collect(),
+        other => vec![crate::routes::scalar(other)],
+    };
 
-    crate::app_config::collections()
-        .into_iter()
-        .map(|(file, config)| {
-            json!({
-                "title": config.get("titleList").cloned().unwrap_or(Value::Null),
-                "link": crate::routes::url_with("noerd.setup-collections.index", &[("key", json!(file))]),
-                "heroicon": "archive-box",
-            })
-        })
-        .collect()
-}
-
-fn shows_entry(ctx: &Ctx, entry: &Value) -> bool {
-    if let Some(key) = entry.get("config").and_then(Value::as_str)
-        && !crate::config::enabled(key)
-    {
-        return false;
-    }
-
-    if truthy(entry.get("superAdmin")) && !ctx.is_super_admin() {
-        return false;
-    }
-
-    if entry.get("link").is_some() || entry.get("modalComponent").is_some() {
-        return true;
-    }
-
-    let has_route = |key: &str| entry.get(key).and_then(Value::as_str).is_some_and(|name| !name.is_empty() && crate::routes::has(name));
-    has_route("modalRoute") || has_route("route")
-}
-
-fn navigation(ctx: &Ctx, blocks: &[Value]) -> Value {
-    let presented: Vec<Value> = blocks
+    names
         .iter()
-        .enumerate()
-        .filter(|(_, block)| block.is_object())
-        .map(|(index, block)| {
-            let title = block.get("title").map(crate::routes::scalar).unwrap_or_default();
-            let entries: Vec<Value> = block.get("navigations").and_then(Value::as_array).into_iter().flatten().filter(|entry| entry.is_object()).map(|entry| entry_of(ctx, entry)).collect();
-            let no_entries = block.get("navigations").and_then(Value::as_array).is_none_or(Vec::is_empty);
+        .filter_map(|name| items.iter().rev().find(|item| item.get("key").map(crate::routes::scalar).as_deref() == Some(name)).cloned())
+        .collect()
+}
 
-            json!({
-                "key": index.to_string(),
-                "title": ctx.t(&title),
-                "rawTitle": title,
-                "heroicon": block.get("heroicon").and_then(Value::as_str),
-                "style": if block.get("style").and_then(Value::as_str) == Some("buttons") { "buttons" } else { "list" },
-                "isSubmenu": is_submenu(block),
-                "expanded": truthy(block.get("show")),
-                "entries": entries,
-                "entry": if no_entries && block.get("route").is_some() { entry_of(ctx, block) } else { Value::Null },
-            })
-        })
-        .collect();
+/// A stale entry of an uninstalled module's route must not take the sidebar down.
+async fn shows_entry(ctx: &Ctx, entry: &Value) -> laravel::Result<bool> {
+    if !entry.is_object() {
+        return Ok(true);
+    }
 
-    let open = blocks.iter().position(|block| is_submenu(block) && block.get("navigations").and_then(Value::as_array).into_iter().flatten().any(|entry| is_active(ctx, entry)));
+    if let Some(feature) = entry.get("showIfFeature").map(crate::routes::scalar)
+        && !crate::config::enabled(&feature)
+    {
+        return Ok(false);
+    }
+    if entry.get("access").and_then(Value::as_str) == Some("superAdmin") && !ctx.is_super_admin() {
+        return Ok(false);
+    }
+    if entry.get("url").is_some() {
+        return Ok(true);
+    }
 
-    json!({ "blocks": presented, "openSubmenu": open.map(|index| index.to_string()) })
+    let route = entry.get("route").and_then(Value::as_str).unwrap_or_default();
+    Ok(!route.is_empty()
+        && crate::routes::has(route)
+        && crate::screen_access::opens(route)
+        && crate::screen_access::allows_route(ctx, route).await?)
+}
+
+async fn navigation(ctx: &Ctx, blocks: &[Value]) -> laravel::Result<Value> {
+    let mut presented = Vec::new();
+
+    for (index, block) in blocks.iter().enumerate() {
+        if !block.is_object() {
+            continue;
+        }
+        let title = block.get("title").map(crate::routes::scalar).unwrap_or_default();
+        let mut entries = Vec::new();
+        for entry in block.get("entries").and_then(Value::as_array).into_iter().flatten().filter(|entry| entry.is_object()) {
+            entries.push(entry_of(ctx, entry).await?);
+        }
+        let no_entries = block.get("entries").and_then(Value::as_array).is_none_or(Vec::is_empty);
+
+        presented.push(json!({
+            "key": index.to_string(),
+            "title": ctx.t(&title),
+            "rawTitle": title,
+            "icon": block.get("icon").and_then(Value::as_str),
+            "style": if block.get("displayMode").and_then(Value::as_str) == Some("buttons") { "buttons" } else { "list" },
+            "isSubmenu": is_submenu(block),
+            "expanded": truthy(block.get("show")),
+            "entries": entries,
+            "entry": if no_entries && block.get("route").is_some() { entry_of(ctx, block).await? } else { Value::Null },
+        }));
+    }
+
+    let open = blocks
+        .iter()
+        .position(|block| is_submenu(block) && block.get("entries").and_then(Value::as_array).into_iter().flatten().any(|entry| entry.is_object() && is_active(ctx, entry)));
+
+    Ok(json!({ "blocks": presented, "openSubmenu": open.map(|index| index.to_string()) }))
 }
 
 fn is_submenu(block: &Value) -> bool {
-    block.get("submenu") == Some(&Value::Bool(true)) && block.get("navigations").and_then(Value::as_array).is_some_and(|entries| !entries.is_empty())
+    block.get("submenu") == Some(&Value::Bool(true)) && block.get("entries").and_then(Value::as_array).is_some_and(|entries| !entries.is_empty())
 }
 
 /// One YAML navigation entry (PHP `ShellPresenter::entry`).
-pub fn entry_of(ctx: &Ctx, entry: &Value) -> Value {
-    let link = crate::link::from_yaml(entry, &Value::Null, "");
+pub async fn entry_of(ctx: &Ctx, entry: &Value) -> laravel::Result<Value> {
+    let link = crate::link::from_yaml(entry, &Value::Null, "page");
     let modal = link.as_ref().and_then(|link| link.get("modal")).and_then(Value::as_bool).unwrap_or(false);
-    let create = if link.is_some() && !modal && entry.get("link").is_none() { crate::link::from_yaml(entry, &Value::Null, "new") } else { None };
-    let key = ["route", "modalRoute", "link", "title"].iter().find_map(|key| entry.get(*key)).map(crate::routes::scalar).unwrap_or_default();
+    let create = match (&link, entry.get("route"), entry.get("newRoute")) {
+        (Some(_), Some(_), Some(new_route)) if !modal => crate::link::from_yaml(
+            &json!({ "route": new_route, "arguments": entry.get("arguments").cloned().unwrap_or(json!([])) }),
+            &Value::Null,
+            "modal",
+        ),
+        _ => None,
+    };
+    let key = ["route", "url", "title"].iter().find_map(|key| entry.get(*key).filter(|value| !value.is_null())).map(crate::routes::scalar).unwrap_or_default();
     let title = entry.get("title").map(crate::routes::scalar).unwrap_or_default();
+    let new_tab = link.as_ref().and_then(|link| link.get("newTab")).and_then(Value::as_bool).unwrap_or(false);
+    let count = match (&link, entry.get("count")) {
+        (Some(_), Some(count)) => crate::counts::of_shell(ctx, count).await?,
+        _ => Value::Null,
+    };
 
-    json!({
+    Ok(json!({
         "key": key,
         "title": ctx.t(&title),
-        "heroicon": entry.get("heroicon").and_then(Value::as_str),
-        "external": entry.get("external").is_some(),
+        "icon": entry.get("icon").and_then(Value::as_str),
+        "external": entry.get("url").is_some() && link.is_some() && new_tab,
         "isActive": is_active(ctx, entry),
         "link": link,
         "create": create,
-    })
+        "count": count,
+    }))
 }
 
-fn is_active(ctx: &Ctx, entry: &Value) -> bool {
-    if let Some(link) = entry.get("link").and_then(Value::as_str) {
-        let wanted = link.trim_start_matches('/');
-        let wanted = wanted.split('?').next().unwrap_or(wanted);
-        return ctx.path.trim_start_matches('/') == wanted;
+/// Whether the request is on the entry's page (PHP `NavigationSubmenus::isActiveEntry`).
+pub fn is_active(ctx: &Ctx, entry: &Value) -> bool {
+    if let Some(url) = entry.get("url").and_then(Value::as_str) {
+        return ctx.path.trim_start_matches('/') == url.trim_start_matches('/');
     }
 
     entry.get("route").and_then(Value::as_str).is_some_and(|route| !route.is_empty() && crate::routes::is(ctx.route.as_deref(), route))
