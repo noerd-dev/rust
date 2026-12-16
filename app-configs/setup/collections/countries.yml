@@ -4,13 +4,13 @@ key: COUNTRIES
 buttonList: New Country
 description: 'List of countries'
 fields:
-  - name: detailData.name
+  - name: name
     label: Country Name
     type: translatableText
     colspan: 8
     required: true
     width: 60
-  - name: detailData.code
+  - name: code
     label: Country Code
     type: text
     colspan: 4

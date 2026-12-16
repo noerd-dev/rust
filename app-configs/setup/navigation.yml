@@ -6,19 +6,19 @@
       navigations:
         - title: Tenants
           route: noerd.tenants.index
-          heroicon: building-office
+          icon: building
           config: noerd.tenants.multiple
         - title: Apps
           route: noerd.tenant-apps
-          heroicon: squares-2x2
+          icon: layout-grid
         - title: Users
           route: noerd.users.index
-          heroicon: users
+          icon: users
         - title: Languages
-          route: noerd.setup-languages.index
-          heroicon: language
+          route: noerd.languages.index
+          icon: languages
         - title: System Settings
           route: noerd.system-settings
-          heroicon: cog-6-tooth
+          icon: settings
     - title: Data Management
-      dynamic: setup-collections
+      dynamic: collections

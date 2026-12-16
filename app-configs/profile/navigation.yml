@@ -6,14 +6,14 @@
       navigations:
         - title: Profile and Password
           route: noerd.profile
-          heroicon: user-circle
+          icon: circle-user
         - title: Language and Locale
           route: noerd.profile.language
-          heroicon: language
+          icon: languages
         - title: Tenant Access
           route: noerd.profile.tenants
-          heroicon: building-office
+          icon: building
           config: noerd.tenants.multiple
         - title: Delete Account
           route: noerd.profile.delete
-          heroicon: trash
+          icon: trash

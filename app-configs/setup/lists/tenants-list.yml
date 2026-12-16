@@ -1,4 +1,8 @@
 title: Tenants
+channels:
+  - screen
+  #- api
+  #- mcp
 # openRecords: page
 defaultSort:
   field: name

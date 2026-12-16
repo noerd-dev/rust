@@ -1,11 +1,9 @@
 title: Tenant
 description: ''
-actions:
-  - label: Delete tenant
-    heroicon: trash
-    modalRoute: noerd.tenant.delete
-    arguments:
-      modelId: $modelId
+channels:
+  - screen
+  #- api
+  #- mcp
 fields:
   - name: name
     label: Name

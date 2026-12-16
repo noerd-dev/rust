@@ -1,86 +1,108 @@
-//! The middleware of the noerd pages: guests to the login, signed-in people
-//! away from it, and a tenant the person may work in.
+//! The tenant a request or a job works in (PHP `TenantHelper`,
+//! `TenantContextService`, `Tenancy`).
+//!
+//! A request keeps the selected tenant and app in its session
+//! (`noerd.selected_tenant_id`, `noerd.selected_app`); code without a
+//! request — a job, a listener, a command — runs in an explicit context with
+//! [`run`], which [`current`] reads.
 
 use std::future::Future;
+use std::sync::{Arc, LazyLock, RwLock};
 
-use laravel::http::{IntoResponse, Next, Redirect, Request, Response, middleware};
+use laravel::session::Session;
 
-use crate::ctx::{FRAME_HEADER, INTENDED_URL, SELECTED_APP, SELECTED_TENANT};
+use crate::ctx::{SELECTED_APP, SELECTED_TENANT};
 use crate::models::NoerdUser;
 use crate::shell::BoxFuture;
 
-/// Send guests to the login page, remembering where they were going. A frame
-/// gets a 401: the page beneath decides what to do.
-#[middleware]
-pub async fn noerd_authenticate(request: Request, next: Next) -> laravel::Result<Response> {
-    if request.user::<NoerdUser>().await?.is_some() {
-        return Ok(next.run(request).await);
-    }
+pub use crate::middleware::{ensure_tenant_membership, noerd_authenticate, redirect_if_noerd_authenticated};
 
-    if request.header(FRAME_HEADER).is_some() {
-        laravel::abort!(401);
-    }
+/// The app of the setup area.
+pub const SETUP_APP: &str = "SETUP";
+/// The app of the profile pages.
+pub const PROFILE_APP: &str = "PROFILE";
 
-    let login = crate::routes::url("noerd.login", &Default::default()).unwrap_or_else(|| "/noerd/login".to_owned());
-
-    if request.method() == laravel::http::Method::GET && !request.wants_json() {
-        request.session()?.put(INTENDED_URL, request.full_url());
-    }
-
-    if request.header("x-inertia").is_some() {
-        return Ok(laravel::inertia::location(&login)?.into_response());
-    }
-
-    Ok(Redirect::to(login).into_response())
+tokio::task_local! {
+    static CONTEXT: Option<i64>;
 }
 
-/// Send signed-in people away from the guest pages.
-#[middleware]
-pub async fn redirect_if_noerd_authenticated(request: Request, next: Next) -> laravel::Result<Response> {
-    if request.user::<NoerdUser>().await?.is_some() {
-        return Ok(Redirect::to("/noerd/apps").into_response());
-    }
-
-    Ok(next.run(request).await)
+/// Run $future in the context of the tenant $tenant_id (PHP `TenantContextService::run`).
+pub async fn run<F: Future>(tenant_id: i64, future: F) -> F::Output {
+    CONTEXT.scope(Some(tenant_id), future).await
 }
 
-/// A selected tenant the person may no longer work in gives way to their
-/// first (PHP `EnsureTenantMembership`).
-#[middleware]
-pub async fn ensure_tenant_membership(request: Request, next: Next) -> laravel::Result<Response> {
-    if let Some(user) = request.user::<NoerdUser>().await? {
-        let session = request.session()?;
-
-        let valid = match session.get::<i64>(SELECTED_TENANT) {
-            Some(selected) => user.can_access_tenant(selected).await?,
-            None => false,
-        };
-        if !valid {
-            match user.accessible_tenant_ids().await?.first().copied() {
-                Some(first) => {
-                    session.put(SELECTED_TENANT, first);
-                    user.select_tenant(Some(first)).await?;
-                }
-                None => session.forget(SELECTED_TENANT),
-            }
-            session.forget(SELECTED_APP);
-        }
-    }
-
-    Ok(next.run(request).await)
+/// Run $future outside every tenant (PHP `TenantContextService::system`).
+pub async fn system<F: Future>(future: F) -> F::Output {
+    CONTEXT.scope(None, future).await
 }
 
-type AppListener = std::sync::Arc<dyn Fn(i64, String) -> BoxFuture<'static, laravel::Result<()>> + Send + Sync>;
+/// The tenant of the surrounding [`run`], `None` outside one.
+pub fn current() -> Option<i64> {
+    CONTEXT.try_with(|tenant| *tenant).ok().flatten()
+}
 
-static APP_LISTENERS: std::sync::LazyLock<std::sync::RwLock<Vec<AppListener>>> = std::sync::LazyLock::new(Default::default);
+/// The selected tenant of a session.
+pub fn selected_tenant_id(session: &Session) -> Option<i64> {
+    session.get::<i64>(SELECTED_TENANT).filter(|id| *id > 0)
+}
 
-/// Run $listener whenever a tenant gets an app (PHP `TenantAppAssigned`).
+/// Select the tenant $tenant_id in $session and remember it for $user's next
+/// sign-in — unless someone acts as them (PHP `TenantHelper::setSelectedTenantId`).
+pub async fn select_tenant(session: &Session, user: Option<&NoerdUser>, tenant_id: Option<i64>) -> laravel::Result<()> {
+    match tenant_id {
+        Some(id) => session.put(SELECTED_TENANT, id),
+        None => session.put(SELECTED_TENANT, serde_json::Value::Null),
+    }
+
+    if let Some(user) = user
+        && !crate::impersonation::active(session)
+    {
+        user.select_tenant(tenant_id).await?;
+    }
+
+    Ok(())
+}
+
+pub fn selected_app(session: &Session) -> Option<String> {
+    session.get::<String>(SELECTED_APP)
+}
+
+/// Select the app $app (letters, digits, `_` and `-` only); `None` clears it.
+pub fn select_app(session: &Session, app: Option<&str>) {
+    match app {
+        Some(app) if !app.is_empty() && app.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') => session.put(SELECTED_APP, app),
+        Some(_) => {}
+        None => session.put(SELECTED_APP, serde_json::Value::Null),
+    }
+}
+
+/// Forget the selected tenant and app.
+pub fn clear(session: &Session) {
+    session.forget(SELECTED_TENANT);
+    session.forget(SELECTED_APP);
+}
+
+/// Whether the installation holds several tenants (`NOERD_MULTIPLE_TENANTS`).
+pub fn multiple() -> bool {
+    crate::config::tenants_multiple()
+}
+
+/// Whether $user may create tenants (PHP `Tenancy::mayCreateTenant`).
+pub fn may_create_tenant(is_admin: bool) -> bool {
+    multiple() && is_admin
+}
+
+type AppListener = Arc<dyn Fn(i64, String) -> BoxFuture<'static, laravel::Result<()>> + Send + Sync>;
+
+static APP_LISTENERS: LazyLock<RwLock<Vec<AppListener>>> = LazyLock::new(Default::default);
+
+/// Run $listener whenever a tenant gets an app (before [`crate::events::TenantAppAssigned`]).
 pub fn on_app_assigned<F, Fut>(listener: F)
 where
     F: Fn(i64, String) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = laravel::Result<()>> + Send + 'static,
 {
-    let listener: AppListener = std::sync::Arc::new(move |tenant_id, app| Box::pin(listener(tenant_id, app)));
+    let listener: AppListener = Arc::new(move |tenant_id, app| Box::pin(listener(tenant_id, app)));
     APP_LISTENERS.write().expect("app listeners").push(listener);
 }
 

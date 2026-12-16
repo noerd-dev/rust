@@ -1,5 +1,9 @@
 title: User
 description: ''
+channels:
+  - screen
+  #- api
+  #- mcp
 tabs:
   - number: 1
     label: General
@@ -10,7 +14,7 @@ tabs:
     requiresId: true
 actions:
   - label: Delete Account
-    heroicon: trash
+    icon: trash
     modalRoute: noerd.user.delete
     arguments:
       modelId: $modelId

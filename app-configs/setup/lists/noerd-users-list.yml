@@ -1,4 +1,8 @@
 title: Users
+channels:
+  - screen
+  #- api
+  #- mcp
 # openRecords: page
 defaultSort:
   field: name
@@ -22,6 +26,6 @@ columns:
   - field: action
     actions:
       - label: Login as user
-        heroicon: user
+        icon: user
         action: loginAsUser
         confirm: Do you really want to log in as this user?

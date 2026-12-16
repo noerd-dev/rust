@@ -1,4 +1,8 @@
 title: Language
+channels:
+  - screen
+  #- api
+  - mcp
 fields:
   - name: code
     label: Code
