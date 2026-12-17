@@ -144,6 +144,14 @@ pub fn has(name: &str) -> bool {
     find(name).is_some()
 }
 
+/// The further methods of named routes that answer several (`GET|POST`): method, URI, name.
+static ALSO: LazyLock<RwLock<Vec<(&'static str, String, String)>>> = LazyLock::new(Default::default);
+
+/// Let the named route $name answer $method on $uri as well.
+pub fn also(name: &str, method: &'static str, uri: &str) {
+    ALSO.write().expect("route methods").push((method, uri.to_owned(), name.to_owned()));
+}
+
 /// The name of the route with $method and the URI pattern $uri (`/customers/{modelId}/edit`).
 pub fn name_of(method: &str, uri: &str) -> Option<String> {
     let method = if method == "HEAD" { "GET" } else { method };
@@ -154,6 +162,7 @@ pub fn name_of(method: &str, uri: &str) -> Option<String> {
         .iter()
         .find(|route| route.method == method && route.uri == uri)
         .map(|route| route.name.clone())
+        .or_else(|| ALSO.read().expect("route methods").iter().find(|(known, path, _)| *known == method && path == uri).map(|(_, _, name)| name.clone()))
 }
 
 /// Whether the route $current matches the pattern $pattern (`noerd.users.*`).

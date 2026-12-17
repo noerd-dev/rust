@@ -114,6 +114,9 @@ impl Registration {
                 continue;
             }
             routes::name_screen(&format!("{base}{suffix}"), methods[0], &path, screen(kind, suffix.trim_start_matches('.')), Vec::new());
+            for method in &methods[1..] {
+                routes::also(&format!("{base}{suffix}"), method, &path);
+            }
             for method in methods {
                 match *method {
                     "GET" => router.get(&path, handler),
@@ -155,52 +158,61 @@ struct Visit {
 impl Visit {
     /// The screen of the route, after PHP's `ScreenAccessMiddleware`: `Err` carries the answer that refuses it.
     async fn of(inertia: Inertia, request: Request) -> Result<Self, Response> {
-        // PHP's `where('modelId', '[0-9]+')`: another value matches no route at all.
-        if let Some(model_id) = request.route("modelId")
-            && (model_id.is_empty() || !model_id.bytes().all(|byte| byte.is_ascii_digit()))
-        {
-            return Err(crate::errors::not_found(request).await);
-        }
-        let ctx = Ctx::from(&request).await.map_err(|error| error.into_response())?;
-        let screen = ctx.route.as_deref().and_then(routes::find).and_then(|route| route.screen);
-        let Some(screen) = screen else {
-            return Err(errors_page(&ctx, 404));
-        };
-        if ctx.user.is_none() {
-            return Err(Redirect::to(&crate::routes::url_with("noerd.login", &[]).unwrap_or_default()).into_response());
-        }
-        let Some(tenant_id) = ctx.tenant_id() else {
-            return Err(Redirect::to(&crate::routes::url_with("noerd.no-tenant", &[]).unwrap_or_default()).into_response());
-        };
-
-        let rules = screen_access::rules_of(&screen);
-        let verdict = screen_access::verdict_of_all(&ctx, &rules, Some(tenant_id)).await.map_err(|error| error.into_response())?;
-        let apps: Vec<String> = rules.iter().flatten().flat_map(|rule| rule.apps.clone()).collect();
-        match verdict {
-            Verdict::Allowed => {}
-            Verdict::AppNotAssigned | Verdict::AppAccessDenied => return Err(app_refusal(&ctx, verdict, apps.first())),
-            Verdict::Missing => {
-                let has_yaml = screen_access::component_of(&screen).is_some_and(|component| {
-                    screen_access::path_of(if screen.kind == ScreenKind::List { "list" } else { "detail" }, Some(component)).is_some()
-                });
-                return Err(errors_page(&ctx, if has_yaml { 403 } else { 404 }));
-            }
-            _ => return Err(errors_page(&ctx, 403)),
-        }
-
-        if !apps.is_empty() {
-            select_app_for(&ctx, tenant_id, &apps).await.map_err(|error| error.into_response())?;
-        } else if (screen_access::owner_app_of(&screen).as_deref() == Some("setup") || administers(&rules))
-            && !stays_on(&ctx, tenant_id).await.map_err(|error| error.into_response())?
-        {
-            ctx.select_app(Some(crate::tenancy::SETUP_APP));
-        }
-
+        let (ctx, screen, request) = enter(request).await?;
         let resource = resources::get(screen.resource.as_deref().unwrap_or_default()).map(|resource| resource.key()).ok_or_else(|| errors_page(&ctx, 404))?;
         let base = screen.base.clone().unwrap_or_default();
         Ok(Self { ctx, screen, resource, base, request, inertia })
     }
+}
 
+/// The screen of a `Route::noerd()` route, after PHP's `ScreenAccessMiddleware`: `Err` carries the answer that
+/// refuses it.
+pub(crate) async fn enter(request: Request) -> Result<(Ctx, Screen, Request), Response> {
+    // PHP's `where('modelId', '[0-9]+')`: another value matches no route at all.
+    if let Some(model_id) = request.route("modelId")
+        && (model_id.is_empty() || !model_id.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return Err(crate::errors::not_found(request).await);
+    }
+    let ctx = Ctx::from(&request).await.map_err(|error| error.into_response())?;
+    let screen = ctx.route.as_deref().and_then(routes::find).and_then(|route| route.screen);
+    let Some(screen) = screen else {
+        return Err(errors_page(&ctx, 404));
+    };
+    if ctx.user.is_none() {
+        return Err(Redirect::to(&crate::routes::url_with("noerd.login", &[]).unwrap_or_default()).into_response());
+    }
+    let Some(tenant_id) = ctx.tenant_id() else {
+        return Err(Redirect::to(&crate::routes::url_with("noerd.no-tenant", &[]).unwrap_or_default()).into_response());
+    };
+
+    let rules = screen_access::rules_of(&screen);
+    let verdict = screen_access::verdict_of_all(&ctx, &rules, Some(tenant_id)).await.map_err(|error| error.into_response())?;
+    let apps: Vec<String> = rules.iter().flatten().flat_map(|rule| rule.apps.clone()).collect();
+    match verdict {
+        Verdict::Allowed => {}
+        Verdict::AppNotAssigned | Verdict::AppAccessDenied => return Err(app_refusal(&ctx, verdict, apps.first())),
+        Verdict::Missing => {
+            let has_yaml = screen_access::component_of(&screen).is_some_and(|component| {
+                screen_access::path_of(screen.kind.as_str(), Some(component)).is_some()
+            });
+            return Err(errors_page(&ctx, if has_yaml { 403 } else { 404 }));
+        }
+        _ => return Err(errors_page(&ctx, 403)),
+    }
+
+    if !apps.is_empty() {
+        select_app_for(&ctx, tenant_id, &apps).await.map_err(|error| error.into_response())?;
+    } else if (screen_access::owner_app_of(&screen).as_deref() == Some("setup") || administers(&rules))
+        && !stays_on(&ctx, tenant_id).await.map_err(|error| error.into_response())?
+    {
+        ctx.select_app(Some(crate::tenancy::SETUP_APP));
+    }
+
+    Ok((ctx, screen, request))
+}
+
+impl Visit {
     fn model_id(&self) -> Option<String> {
         self.request.route("modelId").map(str::to_owned)
     }
@@ -221,6 +233,20 @@ impl Visit {
             context = context.with_layout(layout);
         }
         Call::of(self.resource, context).await
+    }
+
+    /// Where a created record leads when its list names a page of its own for it (PHP `ResourceForm::pageOf()`).
+    async fn page_of(&self, form: &Call, id: &Value) -> Result<Option<String>, ResourceError> {
+        if form.resource.list_yaml().is_none() {
+            return Ok(None);
+        }
+        let config = list::config(&self.call(None).await?, layout::DEFAULT_VIEW, &Map::new()).await?;
+        let Some(target) = config.get("openRecord").filter(|target| target.is_object()) else {
+            return Ok(None);
+        };
+        let mut row = gateway::read(form, &gateway::id_identifier(&routes::scalar(id))).await?;
+        row.insert("id".into(), id.clone());
+        Ok(list::target_link(target, &row).and_then(|link| link.get("url").and_then(Value::as_str).map(str::to_owned)))
     }
 
     /// The form of the record as the resource shapes it for the request (PHP `WorksOnResource::detailYaml()`).
@@ -306,7 +332,7 @@ pub(crate) fn status_answer(ctx: &Ctx, status: u16, message: &str, data: bool) -
 }
 
 /// The error page inside the shell (PHP `bootErrorPages`).
-fn errors_page(ctx: &Ctx, status: u16) -> Response {
+pub(crate) fn errors_page(ctx: &Ctx, status: u16) -> Response {
     let code = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     if ctx.answers_with_data() {
         let reason = code.canonical_reason().unwrap_or_default();
@@ -544,9 +570,13 @@ async fn store(inertia: Inertia, request: Request) -> laravel::Result<Response> 
         data.extend(scope.clone());
         let record = gateway::create(&call, &data).await?;
         let id = record.get("id").cloned().unwrap_or(Value::Null);
+        let message = Some(call.take_answer().unwrap_or_else(|| visit.ctx.t("Saved")));
+        if let Some(page) = visit.page_of(&call, &id).await? {
+            return Ok(visit.go(&page, message));
+        }
         let page = if routes::has(&format!("{}.edit", visit.base)) { ".edit" } else { ".show" };
         let target = visit.url(page, with(&scope, &[("modelId", id)])).unwrap_or_else(|| "/".to_owned());
-        Ok(visit.go(&target, Some(call.take_answer().unwrap_or_else(|| visit.ctx.t("Saved")))))
+        Ok(visit.go(&target, message))
     })
     .await
 }
@@ -613,7 +643,9 @@ async fn act(inertia: Inertia, auth: Auth<crate::models::NoerdUser>, request: Re
         let name = visit.request.route("action").unwrap_or_default().to_owned();
         let call = visit.form_call().await?;
         let Some(action) = call.actions().into_iter().find(|action| action.name == name && !action.opens_dialog()) else {
-            return Err(ResourceError::NotFound);
+            // PHP's `abort(404)`: no model was looked for, so the answer names none.
+            let data = crate::frame::active(&visit.request) || visit.ctx.expects_data || visit.request.wants_json();
+            return Ok(status_answer(&visit.ctx, 404, "", data));
         };
         if !call.permitted_for(action.permission).await? {
             return Err(ResourceError::Forbidden(visit.ctx.t("This action is unauthorized.")));

@@ -17,4 +17,5 @@ pub fn register() {
     users::register_picklists();
     crate::settings::register(system_settings::SystemSettings);
     crate::resources::register(collections::NoerdCollectionEntryResource);
+    crate::registry::register_dynamic_navigation("collections", collections::navigation);
 }

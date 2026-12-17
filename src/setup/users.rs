@@ -693,6 +693,7 @@ impl Resource for NoerdUserResource {
         vec![crate::resources::ResourceAction {
             name: "login_as_user",
             label: "Login as user",
+            description: "Signs the administrator in as this account in the selected tenant, until they stop.",
             confirm: Some("Do you really want to log in as this user?"),
             needs_record: true,
             dialog: None,

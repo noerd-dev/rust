@@ -164,6 +164,26 @@ pub async fn choice_options(ctx: &Ctx, fields: &[Value], call: Option<&Call>) ->
 /// Where `choice_options` leaves the entries of a setup collection select for `enrich`.
 const COLLECTION_OPTIONS: &str = "__collectionOptions";
 
+/// Where `resolve_extras` leaves the extra props of a field type that reads the database for `field_entry`.
+const RESOLVED_EXTRA: &str = "__extra";
+
+/// The extra props of the fields whose type reads the database, resolved ahead of the synchronous presenting.
+pub async fn resolve_extras(ctx: &Ctx, fields: &[Value], record: &Map<String, Value>) -> laravel::Result<Vec<Value>> {
+    let mut resolved = Vec::with_capacity(fields.len());
+    for field in fields {
+        let mut field = field.clone();
+        if field.get("type").and_then(Value::as_str) == Some("block") {
+            let children = field.get("fields").and_then(Value::as_array).cloned().unwrap_or_default();
+            field["fields"] = Value::Array(Box::pin(resolve_extras(ctx, &children, record)).await?);
+        } else if let Some(resolver) = field.get("type").and_then(Value::as_str).and_then(crate::field_types::get).and_then(|definition| definition.async_resolver) {
+            let extra = resolver(ctx, &field, record).await?;
+            field[RESOLVED_EXTRA] = Value::Object(extra);
+        }
+        resolved.push(field);
+    }
+    Ok(resolved)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn present(
     ctx: &Ctx,
@@ -212,6 +232,9 @@ pub async fn present(
             record.insert(field.name.clone(), value);
         }
     }
+
+    let fields = resolve_extras(ctx, &fields, &record).await?;
+    layout["fields"] = Value::Array(fields.clone());
 
     let mut shortcuts = Map::new();
     if can_save {
@@ -264,7 +287,8 @@ pub async fn present(
             },
         },
         "version": record.get("version").cloned().unwrap_or(Value::Null),
-        "record": record,
+        // An empty PHP array: a new record without defaults.
+        "record": if record.is_empty() { json!([]) } else { Value::Object(record.clone()) },
         "urls": url_entries,
     }))
 }
@@ -345,9 +369,10 @@ async fn relations(ctx: &Ctx, call: &Call, layout: &Value, model_id: &str, recor
         }
         let entry = json!({ "route": route, "arguments": tile.get("arguments").cloned().unwrap_or_else(|| json!([])) });
         let Some(target) = link::from_yaml(&entry, &values, "modal") else { continue };
-        let count = match tile.get("count") {
-            Some(count) => crate::counts::resolve(ctx, Some(call), count, &values).await?,
-            None => Value::Null,
+        let count = match (tile.get("count"), tile.get("relation").and_then(Value::as_str)) {
+            (Some(count), _) => crate::counts::resolve(ctx, Some(call), count, &values).await?,
+            (None, Some(relation)) => relation_count(call, model_id, relation).await?.map_or(Value::Null, Value::from),
+            (None, None) => Value::Null,
         };
         let key = tile.get("key").and_then(Value::as_str).map_or_else(|| format!("relation-{}", presented.len()), str::to_owned);
         presented.push(json!({
@@ -360,6 +385,18 @@ async fn relations(ctx: &Ctx, call: &Call, layout: &Value, model_id: &str, recor
         }));
     }
     Ok(presented)
+}
+
+/// The number of related records of a has-many relation of the model (PHP `Resource::relationCount()`).
+async fn relation_count(call: &Call, model_id: &str, relation: &str) -> laravel::Result<Option<i64>> {
+    let Some(relation) = call.model.relation_named(relation).filter(|relation| relation.kind == crate::resources::RelationKind::HasMany) else {
+        return Ok(None);
+    };
+    let mut query = laravel::db::table(relation.table.clone()).filter(laravel::db::col(relation.foreign_key.clone()).eq(model_id.parse::<i64>().unwrap_or_default()));
+    if relation.tenant_scoped {
+        query = query.filter(laravel::db::col("tenant_id").eq(call.tenant_id()));
+    }
+    Ok(Some(query.count().await? as i64))
 }
 
 fn fields_of(layout: &Value) -> &[Value] {
@@ -496,7 +533,11 @@ fn field_entry(ctx: &Ctx, formatting: &Formatting, mut field: Value, theme: &The
     };
     let highlighted = link::truthy(field.get("highlight"));
     let definition = crate::field_types::get(&kind);
-    let extra = definition.as_ref().and_then(|definition| definition.resolver.as_ref().map(|resolve| resolve(&field, record, model_id))).unwrap_or_default();
+    let resolved = match field.as_object_mut().and_then(|map| map.shift_remove(RESOLVED_EXTRA)) {
+        Some(Value::Object(extra)) => Some(extra),
+        _ => None,
+    };
+    let extra = resolved.or_else(|| definition.as_ref().and_then(|definition| definition.resolver.as_ref().map(|resolve| resolve(&field, record, model_id)))).unwrap_or_default();
     let element = definition.as_ref().map_or_else(|| "input".to_owned(), |definition| definition.element_name().to_owned());
     let module = definition.as_ref().map_or("noerd", |definition| if definition.target.contains("::") { definition.module() } else { "noerd" }).to_owned();
     let help = field.get("helpText").and_then(Value::as_str).filter(|help| !help.trim().is_empty()).map(|help| ctx.t(help));

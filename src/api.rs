@@ -43,7 +43,7 @@ pub async fn issue(user_id: i64, tenant_id: i64) -> laravel::Result<Option<Strin
 }
 
 /// The guard and `ActAsResourceApiUser`: the context of the caller, or the answer that turns them away.
-async fn enter(request: &Request) -> laravel::Result<std::result::Result<Ctx, Response>> {
+pub(crate) async fn enter(request: &Request) -> laravel::Result<std::result::Result<Ctx, Response>> {
     let Some((user, tenant_id)) = (match request.bearer_token() {
         Some(token) => membership(token).await?,
         None => None,
@@ -85,16 +85,7 @@ where
     crate::tenancy::run(call.tenant_id(), async {
         Ok(match work(&call, &ctx, &request).await {
             Ok(response) => response,
-            Err(ResourceError::Validation(errors)) => {
-                let messages: Vec<&String> = errors.values().flatten().collect();
-                let mut text = messages.first().map(|message| (*message).clone()).unwrap_or_default();
-                if messages.len() > 1 {
-                    let more = messages.len() - 1;
-                    let key = if more == 1 { "(and :count more error)" } else { "(and :count more errors)" };
-                    text = format!("{text} {}", ctx.t_with(key, &[("count", more.to_string())]));
-                }
-                (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "message": text, "errors": errors }))).into_response()
-            }
+            Err(ResourceError::Validation(errors)) => invalid(&ctx, errors),
             Err(ResourceError::Refused(reason)) => message(StatusCode::UNPROCESSABLE_ENTITY, reason),
             Err(ResourceError::Unknown(reason)) => message(StatusCode::NOT_FOUND, reason),
             Err(ResourceError::Conflict(reason)) => message(StatusCode::CONFLICT, reason),
@@ -104,6 +95,18 @@ where
         })
     })
     .await
+}
+
+/// A failed validation as JSON (PHP `ValidationException`): the first message, how many more, and all by field.
+pub(crate) fn invalid(ctx: &Ctx, errors: indexmap::IndexMap<String, Vec<String>>) -> Response {
+    let messages: Vec<&String> = errors.values().flatten().collect();
+    let mut text = messages.first().map(|message| (*message).clone()).unwrap_or_default();
+    if messages.len() > 1 {
+        let more = messages.len() - 1;
+        let key = if more == 1 { "(and :count more error)" } else { "(and :count more errors)" };
+        text = format!("{text} {}", ctx.t_with(key, &[("count", more.to_string())]));
+    }
+    (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "message": text, "errors": errors }))).into_response()
 }
 
 fn id_of(request: &Request) -> Map<String, Value> {
@@ -250,7 +253,7 @@ pub async fn schema(request: Request) -> laravel::Result<Response> {
             }
             actions.push(json!({
                 "name": action.name,
-                "description": "",
+                "description": action.description,
                 "needs_record": action.needs_record,
                 "kind": if action.opens_dialog() { "dialog" } else { "direct" },
                 "confirm": action.confirm.map(|confirm| ctx.t(confirm)),
@@ -359,15 +362,48 @@ pub async fn preview(request: Request) -> laravel::Result<Response> {
     .await
 }
 
-/// `POST /api/resources/{plural}[/{id}]/{actions|dialogs}/{name}`: a step this port runs on no machine channel
-/// yet; a step the resource lacks gets PHP's answer.
-pub async fn act(request: Request) -> laravel::Result<Response> {
-    run(request, async |call: &Call, _ctx: &Ctx, request: &Request| {
+/// `POST /api/resources/{plural}[/{id}]/{actions|dialogs}/{name}` (PHP `ResourceApiController::act()`): a dialog
+/// this port runs on no machine channel yet answers as unknown.
+pub async fn act(auth: laravel::auth::Auth<crate::models::NoerdUser>, request: Request) -> laravel::Result<Response> {
+    run(request, async |call: &Call, ctx: &Ctx, request: &Request| {
+        let dialog = request.route("dialog").is_some();
         let name = request.route("action").or_else(|| request.route("dialog")).unwrap_or_default().to_owned();
-        if !call.actions().iter().any(|action| action.name == name && action.runs_on(API)) {
+        let Some(action) = call.actions().into_iter().find(|action| action.name == name && action.runs_on(API)) else {
+            return Err(ResourceError::Unknown(format!("The resource [{}] has no action [{name}].", call.key())));
+        };
+        if action.opens_dialog() != dialog {
+            return Ok(crate::errors::abort(request, StatusCode::NOT_FOUND));
+        }
+        if action.opens_dialog() {
             return Err(ResourceError::Unknown(format!("The resource [{}] has no action [{name}].", call.key())));
         }
-        Err(ResourceError::NotFound)
+        if !call.reaches(None).await? || !call.permitted_for(action.permission).await? {
+            return Err(ResourceError::Forbidden(ctx.t("This action is unauthorized.")));
+        }
+        let record = match (action.needs_record, request.route("id")) {
+            (true, Some(id)) => Some(gateway::find(call, &gateway::id_identifier(id)).await?),
+            (true, None) => return Err(ResourceError::NotFound),
+            (false, _) => None,
+        };
+        let step = resources::Step { auth: &auth, request };
+        let answer = call.resource.run_action(call, &name, record.as_ref(), &step).await?;
+        let data = match (&answer.message, &answer.url, &record) {
+            (None, None, Some(record)) => {
+                let fresh = gateway::find(call, &gateway::id_identifier(&crate::routes::scalar(record.get("id").unwrap_or(&Value::Null)))).await.unwrap_or_else(|_| record.clone());
+                written(call, &fresh).await?
+            }
+            _ => {
+                let mut answered = Map::new();
+                if let Some(message) = answer.message {
+                    answered.insert("message".into(), json!(message));
+                }
+                if let Some(url) = answer.url {
+                    answered.insert("url".into(), json!(url));
+                }
+                if answered.is_empty() { json!([]) } else { Value::Object(answered) }
+            }
+        };
+        Ok(Json(json!({ "data": data })).into_response())
     })
     .await
 }

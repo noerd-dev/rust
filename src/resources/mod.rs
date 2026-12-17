@@ -239,6 +239,8 @@ pub trait Resource: Send + Sync + 'static {
 pub struct ResourceAction {
     pub name: &'static str,
     pub label: &'static str,
+    /// What the step does, for machine clients (PHP `Step::description()`).
+    pub description: &'static str,
     pub confirm: Option<&'static str>,
     pub needs_record: bool,
     /// The dialog whose form asks the step's input.

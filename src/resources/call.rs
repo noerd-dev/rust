@@ -495,6 +495,7 @@ impl Call {
     /// The names of the steps the call's screens offer (PHP `ResourceCall::screenActions()`).
     pub fn screen_actions(&self) -> Vec<String> {
         let mut names = self.layout(&Value::Null).actions;
+        names.extend(quick_menu_actions(self.key(), self.context.channel));
         if self.context.list.is_some() {
             if let Ok(list) = self.list(None) {
                 names.extend(list.actions);
@@ -732,6 +733,23 @@ pub fn detail_config(component: &str, channel: &str) -> Value {
 /// Whether a channel opens a YAML at all.
 pub fn channel_opens(config: &Value, channel: &str) -> bool {
     channels::known(config).contains(&channel)
+}
+
+/// The steps the quick-menu buttons run on records of $resource on $channel (PHP `QuickMenuConfig::actionsOf()`).
+pub fn quick_menu_actions(resource: &str, channel: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for button in crate::shell::quick_menu_buttons() {
+        for action in button.get("actions").and_then(Value::as_array).into_iter().flatten() {
+            if !action.is_object() || action.get("resource").and_then(Value::as_str) != Some(resource) {
+                continue;
+            }
+            let opens = if action.get("channels").is_some() { channels::entry_opens(action, channel) } else { channel != AGENT };
+            if let Some(name) = layout::step_name(action).filter(|_| opens) {
+                names.push(name.to_owned());
+            }
+        }
+    }
+    unique(names)
 }
 
 fn unique(names: Vec<String>) -> Vec<String> {

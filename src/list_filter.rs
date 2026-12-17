@@ -427,7 +427,7 @@ const UNTITLED_COLUMN_TYPES: [&str; 10] = [
 ];
 
 /// The list column that names a record: `recordTitle: true`, else the first text column (PHP `titleColumn()`).
-fn title_column(call: &Call) -> laravel::Result<Option<Map<String, Value>>> {
+pub fn title_column(call: &Call) -> laravel::Result<Option<Map<String, Value>>> {
     if call.resource.list_yaml().is_none() {
         return Ok(None);
     }
@@ -461,7 +461,7 @@ fn title_column(call: &Call) -> laravel::Result<Option<Map<String, Value>>> {
 }
 
 /// PHP `Resource::title()`.
-fn record_title(
+pub fn record_title(
     call: &Call,
     record: &Map<String, Value>,
     column: Option<&Map<String, Value>>,

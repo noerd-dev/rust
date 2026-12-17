@@ -45,6 +45,7 @@ impl ServiceProvider for NoerdServiceProvider {
                 route!(router, post, "noerd.resources.dialog.type", &format!("{base}/{{plural}}/dialogs/{{dialog}}"), crate::api::act);
                 route!(router, get, "noerd.resources.lookup", &format!("{base}/{{plural}}/{{id}}/lookups/{{lookup}}"), crate::api::look_up);
                 route!(router, get, "noerd.resources.lookup.type", &format!("{base}/{{plural}}/lookups/{{lookup}}"), crate::api::look_up);
+                crate::custom_pages::api_routes(router);
             });
 
             router.middleware(redirect_if_noerd_authenticated).group(|router| {

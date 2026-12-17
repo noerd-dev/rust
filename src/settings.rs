@@ -374,3 +374,95 @@ pub async fn present_form(ctx: &Ctx, id: &str, mut layout: Value, values: Map<St
         "urls": { "save": save_url, "destroy": Value::Null, "index": Value::Null },
     }))
 }
+
+/// The registration of a settings page's routes: `screen("/customer/settings", "customer")` (PHP
+/// `Route::noerd($uri, Settings::class)`).
+pub struct Registration {
+    uri: String,
+    key: &'static str,
+    name: Option<String>,
+}
+
+pub fn screen(uri: &str, key: &'static str) -> Registration {
+    Registration { uri: uri.trim_end_matches('/').to_owned(), key, name: None }
+}
+
+impl Registration {
+    pub fn name(mut self, base: &str) -> Self {
+        self.name = Some(base.to_owned());
+        self
+    }
+
+    pub fn register(self, router: &mut laravel::routing::Router) {
+        let settings = get(self.key).unwrap_or_else(|| panic!("No settings [{}] are registered.", self.key));
+        let yaml = settings.yaml().unwrap_or_else(|| panic!("The settings [{}] have no YAML to route.", self.key));
+        let base = self.name.clone().unwrap_or_else(|| crate::screens::base_of(&self.uri));
+        let screen = |page: &str| crate::routes::Screen {
+            kind: crate::routes::ScreenKind::Settings,
+            page: page.to_owned(),
+            resource: None,
+            list_yaml: None,
+            detail_yaml: None,
+            component: Some(yaml.to_owned()),
+            base: Some(base.clone()),
+        };
+        crate::routes::name_screen(&base, "GET", &self.uri, screen("show"), Vec::new());
+        crate::routes::name_screen(&format!("{base}.update"), "POST", &self.uri, screen("update"), Vec::new());
+        router.get(&self.uri, show);
+        router.post(&self.uri, update_screen);
+    }
+}
+
+fn of_screen(screen: &crate::routes::Screen) -> Option<Arc<dyn Settings>> {
+    let yaml = screen.component.as_deref()?;
+    REGISTRY.read().expect("settings").values().find(|settings| settings.yaml() == Some(yaml)).cloned()
+}
+
+/// `GET {uri}` (PHP `SettingsController::show()`).
+async fn show(request: laravel::http::Request) -> laravel::Result<laravel::http::Response> {
+    use laravel::http::IntoResponse;
+
+    let (ctx, screen, _) = match crate::screens::enter(request).await {
+        Ok(entered) => entered,
+        Err(response) => return Ok(response),
+    };
+    let Some(settings) = of_screen(&screen) else {
+        return Ok(crate::screens::errors_page(&ctx, 404));
+    };
+    if !permitted(&*settings, &ctx, false).await? {
+        return Ok(crate::screens::errors_page(&ctx, 403));
+    }
+    let name = ctx.route.clone().unwrap_or_default();
+    let values = match read(&*settings, &ctx).await {
+        Ok(values) => values,
+        Err(ResourceError::Other(error)) => return Err(error),
+        Err(_) => return Ok(crate::screens::errors_page(&ctx, 403)),
+    };
+    let can_save = permitted(&*settings, &ctx, true).await?;
+    let detail = present_form(&ctx, &name.replace('.', "-"), settings.layout(&ctx), values, crate::routes::url_with(&format!("{name}.update"), &[]), can_save).await?;
+    let mut props = laravel::inertia::Props::new();
+    props.insert("screen", laravel::inertia::always(screen.kind.as_str()));
+    props.insert("detail", detail);
+    let page = settings.yaml().and_then(crate::app_configs::naming::page_of_component).unwrap_or_default();
+    Ok(laravel::inertia::render(&page, props).into_response())
+}
+
+/// `POST {uri}` (PHP `SettingsController::update()`).
+async fn update_screen(inertia: laravel::inertia::Inertia, request: laravel::http::Request) -> laravel::Result<laravel::http::Response> {
+    let (ctx, screen, request) = match crate::screens::enter(request).await {
+        Ok(entered) => entered,
+        Err(response) => return Ok(response),
+    };
+    let Some(settings) = of_screen(&screen) else {
+        return Ok(crate::screens::errors_page(&ctx, 404));
+    };
+    let input: Value = request.json().unwrap_or(Value::Null);
+    let record = input.get("record").cloned().unwrap_or(Value::Null);
+    let data = crate::frame::expects_data(&request) || request.wants_json();
+    match update(&*settings, &ctx, &record).await {
+        Ok(_) => Ok(crate::frame::done(&inertia, &request, Some(ctx.t("Saved")), None, false)),
+        Err(ResourceError::Validation(errors)) => Ok(crate::frame::invalid(&ctx, &inertia, data, errors)),
+        Err(ResourceError::Other(error)) => Err(error),
+        Err(_) => Ok(crate::screens::status_answer(&ctx, 403, &ctx.t("This action is unauthorized."), data)),
+    }
+}

@@ -5,23 +5,35 @@ use std::sync::{Arc, LazyLock, RwLock};
 
 use serde_json::{Map, Value};
 
+use crate::ctx::Ctx;
+use crate::shell::BoxFuture;
+
 /// The extra props of a field of the type: field, record, model id.
 pub type Resolver = Arc<dyn Fn(&Value, &Map<String, Value>, Option<&str>) -> Map<String, Value> + Send + Sync>;
+
+/// The extra props of a field of the type that reads the database (a relation's record).
+pub type AsyncResolver = Arc<dyn for<'a> Fn(&'a Ctx, &'a Value, &'a Map<String, Value>) -> BoxFuture<'a, laravel::Result<Map<String, Value>>> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct FieldType {
     /// `noerd::input-select`: the module and the element.
     pub target: String,
     pub resolver: Option<Resolver>,
+    pub async_resolver: Option<AsyncResolver>,
 }
 
 impl FieldType {
     pub fn element(target: &str) -> Self {
-        Self { target: target.to_owned(), resolver: None }
+        Self { target: target.to_owned(), resolver: None, async_resolver: None }
     }
 
     pub fn with_resolver(mut self, resolver: Resolver) -> Self {
         self.resolver = Some(resolver);
+        self
+    }
+
+    pub fn with_async_resolver(mut self, resolver: AsyncResolver) -> Self {
+        self.async_resolver = Some(resolver);
         self
     }
 

@@ -528,3 +528,41 @@ impl Resource for NoerdCollectionEntryResource {
         })
     }
 }
+
+/// The collections of the setup as navigation entries, for administrators (PHP `SetupCollectionsNavigationProvider`).
+pub async fn navigation(ctx: crate::Ctx) -> laravel::Result<Vec<Value>> {
+    if !crate::routes::has("noerd.collections.index") || !ctx.is_admin().await? {
+        return Ok(Vec::new());
+    }
+    let directory = crate::app_configs::loader::host_root().join("setup/collections");
+    let mut definitions: Vec<(String, String)> = Vec::new();
+    for entry in std::fs::read_dir(&directory).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|extension| extension.to_str()) != Some("yml") {
+            continue;
+        }
+        let Some(filename) = path.file_stem().and_then(|stem| stem.to_str()).map(str::to_owned) else {
+            continue;
+        };
+        let Ok(Value::Object(content)) = crate::app_configs::loader::parse_file(&path) else {
+            continue;
+        };
+        if content.is_empty() {
+            continue;
+        }
+        let title = content.get("listTitle").filter(|title| !title.is_null()).map_or_else(|| filename.clone(), crate::routes::scalar);
+        definitions.push((filename, title));
+    }
+    definitions.sort_by_key(|(_, title)| title.to_lowercase());
+    Ok(definitions
+        .into_iter()
+        .map(|(filename, title)| {
+            json!({
+                "key": filename,
+                "title": title,
+                "url": crate::routes::url_with("noerd.collections.index", &[("collection", json!(filename))]),
+                "icon": "archive",
+            })
+        })
+        .collect())
+}

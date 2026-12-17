@@ -733,7 +733,7 @@ async fn check_closures(call: &Call, rules: &IndexMap<String, Vec<String>>, vali
                 let other = Call::new(resource, call.context.clone()).await?;
                 let id = crate::format::numeric(value).unwrap_or_default() as i64;
                 if other.resource.find_record(&other, &id_identifier(&id.to_string())).await?.is_none() {
-                    errors.entry(name.clone()).or_default().push(call.context.ctx.t_with("validation.exists", &[("attribute", name.replace('_', " "))]));
+                    errors.entry(name.clone()).or_default().push(crate::validation::line(&call.context.ctx.locale, "exists", name));
                 }
             }
             if rule.starts_with("noerd_options:")
@@ -741,7 +741,7 @@ async fn check_closures(call: &Call, rules: &IndexMap<String, Vec<String>>, vali
             {
                 let allowed: Vec<String> = field.options_for(call.ctx()).await?.unwrap_or_default().iter().map(|option| option.get("value").map(crate::routes::scalar).unwrap_or_default()).collect();
                 if !allowed.contains(&crate::routes::scalar(value)) {
-                    errors.entry(name.clone()).or_default().push(call.context.ctx.t_with("validation.in", &[("attribute", name.replace('_', " "))]));
+                    errors.entry(name.clone()).or_default().push(crate::validation::line(&call.context.ctx.locale, "in", name));
                 }
             }
         }

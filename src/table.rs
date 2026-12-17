@@ -27,8 +27,9 @@ fn decode_column(row: &AnyRow, index: usize) -> Value {
     attempt!(DateTime, |value: DateTime| json!(value.strftime("%Y-%m-%d %H:%M:%S").to_string()));
     attempt!(Date, |value: Date| json!(value.strftime("%Y-%m-%d").to_string()));
     attempt!(Time, |value: Time| json!(value.strftime("%H:%M:%S").to_string()));
-    attempt!(Value, |value: Value| value);
+    // Text before JSON: the JSON decoder also takes a text column and would read "52091" as a number.
     attempt!(String, |value: String| json!(value));
+    attempt!(Value, |value: Value| value);
     Value::Null
 }
 
