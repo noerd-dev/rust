@@ -23,6 +23,8 @@ impl ServiceProvider for NoerdServiceProvider {
         crate::app_configs::loader::add_module_root(concat!(env!("CARGO_MANIFEST_DIR"), "/app-configs"));
         crate::i18n::add("noerd/noerd-php", "de", include_str!("../resources/lang/de.json"));
 
+        crate::setup::register();
+
         app.routing().web(|router| {
             route!(router, get, "noerd.brand.css", "/noerd/brand.css", crate::shared::brand_css);
 
@@ -47,6 +49,8 @@ impl ServiceProvider for NoerdServiceProvider {
                     route!(router, get, "noerd.apps", "/noerd/apps", crate::home::apps);
                     route!(router, post, "noerd.apps.open", "/noerd/apps/{app}", crate::home::open);
                     route!(router, post, "noerd.shell.state", "/noerd/shell/state", crate::home::shell_state);
+                    crate::screens::saved_filter_routes(router);
+                    crate::screens::noerd("/noerd/setup/languages", "noerd_language").name("noerd.languages").register(router);
                 });
             });
         });

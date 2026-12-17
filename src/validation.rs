@@ -588,12 +588,12 @@ fn lang(locale: &str) -> &'static Value {
     static EN: OnceLock<Value> = OnceLock::new();
     static DE: OnceLock<Value> = OnceLock::new();
 
-    let en = EN.get_or_init(|| parse_lang(include_str!("../resources/lang/validation/en.json")));
+    let en = EN.get_or_init(|| parse_lang(include_str!("../resources/validation/en.json")));
     match locale {
         "de" => DE.get_or_init(|| {
             overlay(
                 en.clone(),
-                parse_lang(include_str!("../resources/lang/validation/de.json")),
+                parse_lang(include_str!("../resources/validation/de.json")),
             )
         }),
         _ => en,

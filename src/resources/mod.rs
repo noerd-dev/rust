@@ -241,7 +241,7 @@ pub struct ResourceLookup {
 }
 
 /// A JSON value as a bound query value.
-pub fn scalar_value(value: &Value) -> laravel::db::Value {
+pub fn scalar_value(value: &Value) -> laravel::db::Value<'_> {
     match value {
         Value::Bool(flag) => (*flag).into(),
         Value::Number(number) => match number.as_i64() {

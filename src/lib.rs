@@ -33,6 +33,8 @@ pub mod provision;
 mod provider;
 pub mod registry;
 pub mod resources;
+pub mod screens;
+pub mod setup;
 pub mod routes;
 pub mod screen_access;
 pub mod shared;

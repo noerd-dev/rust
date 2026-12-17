@@ -54,6 +54,8 @@ pub struct Screen {
     pub detail_yaml: Option<String>,
     /// The YAML of a screen of another kind (settings, dashboard, custom, dialog).
     pub component: Option<String>,
+    /// The name base of the screen's routes (`customers`, `noerd.languages`).
+    pub base: Option<String>,
 }
 
 impl Screen {
@@ -286,6 +288,8 @@ fn encode_segment(text: &str) -> String {
     text.bytes()
         .map(|byte| match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (byte as char).to_string(),
+            // Laravel's `RouteUrlGenerator::$dontEncode`.
+            b'/' | b'@' | b':' | b';' | b',' | b'=' | b'+' | b'!' | b'*' | b'|' | b'?' | b'&' | b'#' | b'%' => (byte as char).to_string(),
             other => format!("%{other:02X}"),
         })
         .collect()

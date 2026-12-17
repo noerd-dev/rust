@@ -118,14 +118,6 @@ fn in_input_order(validated: Map<String, Value>, input: &Map<String, Value>) -> 
     ordered
 }
 
-fn text_of(value: Option<&Value>) -> Option<String> {
-    match value {
-        Some(Value::String(text)) => Some(text.clone()),
-        Some(Value::Number(number)) => Some(number.to_string()),
-        _ => None,
-    }
-}
-
 /// The validated list input (PHP `RecordReader::validateListInput()`).
 pub fn validate_list_input(call: &Call, input: &Map<String, Value>) -> Result<Map<String, Value>> {
     let view = input.get("view").and_then(Value::as_str).filter(|view| !view.is_empty());

@@ -504,7 +504,7 @@ impl Call {
         unique(names)
     }
 
-    fn view_keys(&self) -> Vec<String> {
+    pub fn view_keys(&self) -> Vec<String> {
         let views: Vec<String> = self.views().into_iter().map(|(key, _)| key).collect();
         if views.is_empty() { vec![layout::DEFAULT_VIEW.to_owned()] } else { views }
     }
@@ -661,6 +661,7 @@ pub fn access_rule(list_yaml: Option<&str>, detail_yaml: Option<&str>, list: boo
         list_yaml: list_yaml.map(str::to_owned),
         detail_yaml: detail_yaml.map(str::to_owned),
         component: None,
+        base: None,
     };
     crate::screen_access::resource_rule(&screen, list)
 }
