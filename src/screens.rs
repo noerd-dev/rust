@@ -85,8 +85,8 @@ impl Registration {
                 (ScreenKind::List, &["GET"][..], format!("{uri}/export"), ".export", boxed!(export)),
                 (ScreenKind::List, &["POST"][..], format!("{uri}/bulk/{{action}}"), ".bulk", boxed!(bulk)),
                 (ScreenKind::List, &["POST"][..], format!("{uri}/reorder"), ".reorder", boxed!(not_offered)),
-                (ScreenKind::List, &["GET"][..], format!("{uri}/dialogs/{{dialog}}"), ".type-dialog", boxed!(not_offered)),
-                (ScreenKind::List, &["POST"][..], format!("{uri}/dialogs/{{dialog}}"), ".type-dialog.store", boxed!(not_offered)),
+                (ScreenKind::List, &["GET"][..], format!("{uri}/dialogs/{{dialog}}"), ".type-dialog", with_auth!(crate::dialogs::show)),
+                (ScreenKind::List, &["POST"][..], format!("{uri}/dialogs/{{dialog}}"), ".type-dialog.store", with_auth!(crate::dialogs::store)),
             ]);
         }
         if resource.detail_yaml().is_some() {
@@ -102,9 +102,9 @@ impl Registration {
         }
         let first = if resource.list_yaml().is_some() { ScreenKind::List } else { ScreenKind::Detail };
         routes.extend([
-            (first, &["POST"][..], format!("{uri}/{{modelId}}/actions/{{action}}"), ".action", (|inertia: Inertia, auth: Auth<crate::models::NoerdUser>, request: Request| -> crate::shell::BoxFuture<'static, laravel::Result<Response>> { Box::pin(act(inertia, auth, request)) }) as Handler),
-            (first, &["GET"][..], format!("{uri}/{{modelId}}/dialogs/{{dialog}}"), ".dialog", boxed!(not_offered)),
-            (first, &["POST"][..], format!("{uri}/{{modelId}}/dialogs/{{dialog}}"), ".dialog.store", boxed!(not_offered)),
+            (first, &["POST"][..], format!("{uri}/{{modelId}}/actions/{{action}}"), ".action", with_auth!(act)),
+            (first, &["GET"][..], format!("{uri}/{{modelId}}/dialogs/{{dialog}}"), ".dialog", with_auth!(crate::dialogs::show)),
+            (first, &["POST"][..], format!("{uri}/{{modelId}}/dialogs/{{dialog}}"), ".dialog.store", with_auth!(crate::dialogs::store)),
             (first, &["GET"][..], format!("{uri}/{{modelId}}/lookups/{{lookup}}"), ".lookup", boxed!(not_offered)),
             (first, &["GET"][..], format!("{uri}/lookups/{{lookup}}"), ".type-lookup", boxed!(not_offered)),
         ]);
@@ -138,6 +138,15 @@ macro_rules! boxed {
     };
 }
 use boxed;
+
+macro_rules! with_auth {
+    ($handler:path) => {
+        (|inertia: Inertia, auth: Auth<crate::models::NoerdUser>, request: Request| -> crate::shell::BoxFuture<'static, laravel::Result<Response>> {
+            Box::pin($handler(inertia, auth, request))
+        }) as Handler
+    };
+}
+use with_auth;
 
 /// The routes of the saved filters of the lists.
 pub fn saved_filter_routes(router: &mut Router) {
@@ -647,19 +656,12 @@ async fn act(inertia: Inertia, auth: Auth<crate::models::NoerdUser>, request: Re
             let data = crate::frame::active(&visit.request) || visit.ctx.expects_data || visit.request.wants_json();
             return Ok(status_answer(&visit.ctx, 404, "", data));
         };
-        if !call.permitted_for(action.permission).await? {
-            return Err(ResourceError::Forbidden(visit.ctx.t("This action is unauthorized.")));
-        }
-        let record = if action.needs_record {
-            Some(gateway::find(&call, &gateway::id_identifier(&visit.model_id().unwrap_or_default())).await?)
-        } else {
-            None
-        };
-        let step = resources::Step { auth: &auth, request: &visit.request };
-        let answer = call.resource.run_action(&call, &name, record.as_ref(), &step).await?;
-        Ok(match answer.url {
-            Some(url) => visit.go(&url, answer.message),
-            None => visit.back(answer.message),
+        let answer = crate::dialogs::act(&call, &action, visit.model_id().as_deref(), &Map::new(), &auth, &visit.request).await?;
+        let answers = [answer];
+        let message = crate::dialogs::answer_text(&visit.ctx, &answers);
+        Ok(match crate::dialogs::follow_url(&visit.ctx, &answers) {
+            Some(url) => visit.go(&url, message),
+            None => visit.back(message),
         })
     })
     .await

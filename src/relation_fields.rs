@@ -73,8 +73,11 @@ impl RelationField {
         let Some(row) = crate::table::first(&query).await? else {
             return Ok(nothing);
         };
-        let row = model.read(row);
         let call = Call::new(owner, ResourceContext::screen(ctx)).await?;
+        // The title may be a value the resource computes (an accessor in PHP).
+        let mut loaded = [model.read(row)];
+        call.resource.load(&call, &mut loaded).await.map_err(crate::resources::ResourceError::into_laravel)?;
+        let [row] = loaded;
         let title = crate::list_filter::record_title(&call, &row, crate::list_filter::title_column(&call)?.as_ref(), &ctx.locale);
         let record = if self.record_fields.is_empty() {
             Value::Null

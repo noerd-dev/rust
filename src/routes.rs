@@ -290,7 +290,7 @@ fn push_pairs(pairs: &mut Vec<String>, key: String, value: &Value) {
 }
 
 fn encode_component(text: &str) -> String {
-    form_urlencoded::byte_serialize(text.as_bytes()).collect::<String>().replace("%5B", "[").replace("%5D", "]")
+    form_urlencoded::byte_serialize(text.as_bytes()).collect()
 }
 
 fn encode_segment(text: &str) -> String {

@@ -16,6 +16,8 @@ pub mod custom_pages;
 pub mod counts;
 pub mod dashboard_widgets;
 pub mod ctx;
+pub mod dashboards;
+pub mod dialogs;
 pub mod errors;
 pub mod events;
 pub mod field_types;

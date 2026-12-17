@@ -385,7 +385,8 @@ pub async fn act(auth: laravel::auth::Auth<crate::models::NoerdUser>, request: R
             (true, None) => return Err(ResourceError::NotFound),
             (false, _) => None,
         };
-        let step = resources::Step { auth: &auth, request };
+        let input = Map::new();
+        let step = resources::Step { auth: &auth, request, input: &input };
         let answer = call.resource.run_action(call, &name, record.as_ref(), &step).await?;
         let data = match (&answer.message, &answer.url, &record) {
             (None, None, Some(record)) => {

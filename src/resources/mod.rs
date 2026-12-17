@@ -219,6 +219,17 @@ pub trait Resource: Send + Sync + 'static {
         Box::pin(async { Err(ResourceError::NotFound) })
     }
 
+    /// Why the step $action cannot run now on $record, `None` while it can (PHP `Step::unavailable()`).
+    fn unavailable<'a>(&'a self, _call: &'a Call, _action: &'a str, _record: Option<&'a Record>) -> BoxFuture<'a, Result<Option<String>>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// The start values of the dialog of $action on top of its YAML defaults (PHP `Step::defaults()`); $arguments
+    /// is the query it was opened with, never trusted as input.
+    fn dialog_defaults<'a>(&'a self, _call: &'a Call, _action: &'a str, _record: Option<&'a Record>, _arguments: &'a Map<String, Value>) -> BoxFuture<'a, Result<Record>> {
+        Box::pin(async { Ok(Record::new()) })
+    }
+
     fn lookups(&self) -> Vec<ResourceLookup> {
         Vec::new()
     }
@@ -245,6 +256,8 @@ pub struct ResourceAction {
     pub needs_record: bool,
     /// The dialog whose form asks the step's input.
     pub dialog: Option<&'static str>,
+    /// Whether a list offers it for the ticked records (it runs once per record).
+    pub bulk: bool,
     pub permission: Operation,
     pub channels: &'static [&'static str],
 }
@@ -262,14 +275,33 @@ impl ResourceAction {
 /// What a step tells the person (PHP `Answer`): a message, the page to go on to.
 #[derive(Clone, Debug, Default)]
 pub struct StepAnswer {
+    /// The text, or the translation key `counts` fill in (`{0} None.|{1} One.|[2,*] :count.`).
     pub message: Option<String>,
     pub url: Option<String>,
+    /// Summed up over the records of a bulk run; the first is `:count`.
+    pub counts: Vec<(String, i64)>,
+    /// Facts for a machine client.
+    pub data: Map<String, Value>,
+    /// `{label, value, secret?}` rows the screen shows once.
+    pub lines: Vec<Value>,
+    /// The dialog that follows, offered only while the person may run it.
+    pub then: Option<DialogCall>,
 }
 
-/// What a step may reach beyond its call: the sign-in and the request.
+/// The dialog a step goes on to (PHP `DialogCall`): of the resource $resource, on the record $id or none.
+#[derive(Clone, Debug, Default)]
+pub struct DialogCall {
+    pub resource: String,
+    pub dialog: String,
+    pub id: Option<String>,
+    pub arguments: Map<String, Value>,
+}
+
+/// What a step may reach beyond its call: the sign-in, the request and the validated input of its dialog.
 pub struct Step<'a> {
     pub auth: &'a laravel::auth::Auth<crate::models::NoerdUser>,
     pub request: &'a laravel::http::Request,
+    pub input: &'a Map<String, Value>,
 }
 
 /// A read-only question of a resource (PHP `ResourceLookup`).

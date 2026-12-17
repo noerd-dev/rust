@@ -305,7 +305,7 @@ pub fn column_spec(model: &ModelSpec, column: &Column, reference: Option<&str>) 
         Some(super::model::Cast::Date) => "date",
         Some(super::model::Cast::DateTime) => "datetime",
         Some(super::model::Cast::Int) => "integer",
-        Some(super::model::Cast::Float) => "number",
+        Some(super::model::Cast::Float | super::model::Cast::Decimal(_)) => "number",
         _ => match column_type(&column.column_type) {
             Some("bool") => "boolean",
             Some("date") => "date",

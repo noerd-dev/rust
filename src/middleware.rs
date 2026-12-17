@@ -108,6 +108,18 @@ pub fn frame_of(request: &Request) -> Option<&'static str> {
     }
 }
 
+/// The path and query a request was sent with, before [`normalize_query`] rewrote the query.
+#[derive(Clone, Debug)]
+pub struct RequestUri(pub String);
+
+/// The URI as the client sent it (PHP `Request::getRequestUri()`).
+pub fn request_uri(request: &Request) -> String {
+    match request.extension::<RequestUri>() {
+        Some(uri) => uri.0.clone(),
+        None => request.uri().path_and_query().map_or_else(|| request.uri().path().to_owned(), |uri| uri.as_str().to_owned()),
+    }
+}
+
 /// Put the query string in the form Laravel reports it (Symfony `HeaderUtils::normalizeQueryString()`): the
 /// parameters sorted by name, encoded per RFC 3986. The `url` of an Inertia page is read off it.
 #[middleware]
@@ -115,12 +127,14 @@ pub async fn normalize_query(request: Request, next: Next) -> laravel::Result<Re
     let Some(query) = request.uri().query().filter(|query| !query.is_empty()) else {
         return Ok(next.run(request).await);
     };
-    let normalized = normalize_query_string(query);
+    let query = query.to_owned();
+    let normalized = normalize_query_string(&query);
     if normalized == query {
         return Ok(next.run(request).await);
     }
     let mut http = request.into_http();
     let path = http.uri().path().to_owned();
+    http.extensions_mut().insert(RequestUri(format!("{path}?{query}")));
     let target = if normalized.is_empty() { path } else { format!("{path}?{normalized}") };
     if let Ok(uri) = target.parse::<laravel::axum::http::Uri>() {
         http.extensions_mut().insert(laravel::axum::extract::OriginalUri(uri.clone()));

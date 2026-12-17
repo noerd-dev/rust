@@ -331,7 +331,22 @@ pub async fn update(settings: &dyn Settings, ctx: &Ctx, record: &Value) -> Resul
 }
 
 /// PHP `FormPresenter::present()`: a form that is no record of a resource.
-pub async fn present_form(ctx: &Ctx, id: &str, mut layout: Value, values: Map<String, Value>, save_url: Option<String>, can_save: bool) -> laravel::Result<Value> {
+pub async fn present_form(ctx: &Ctx, id: &str, layout: Value, values: Map<String, Value>, save_url: Option<String>, can_save: bool) -> laravel::Result<Value> {
+    present_form_with(ctx, id, layout, values, save_url, can_save, None, None).await
+}
+
+/// [`present_form`] of a form about the record $model_id that asks $save_confirm before it saves (a dialog).
+#[allow(clippy::too_many_arguments)]
+pub async fn present_form_with(
+    ctx: &Ctx,
+    id: &str,
+    mut layout: Value,
+    values: Map<String, Value>,
+    save_url: Option<String>,
+    can_save: bool,
+    model_id: Option<&str>,
+    save_confirm: Option<&str>,
+) -> laravel::Result<Value> {
     let fields = crate::presenters::detail::choice_options(ctx, layout.get("fields").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(), None).await?;
     layout["fields"] = Value::Array(fields.clone());
     if layout.get("theme").is_none_or(Value::is_null) {
@@ -353,18 +368,18 @@ pub async fn present_form(ctx: &Ctx, id: &str, mut layout: Value, values: Map<St
             "showSave": can_save,
             "showDelete": false,
             "saveLabel": text("saveLabel"),
-            "saveConfirm": Value::Null,
+            "saveConfirm": save_confirm.map(|confirm| ctx.t(confirm)),
             "deleteLabel": Value::Null,
             "deleteMessage": "",
             "shortcuts": shortcuts,
             "theme": layout["theme"].clone(),
             "modalTitle": ctx.t(&layout.get("title").map(crate::routes::scalar).unwrap_or_default()),
             "description": text("description"),
-            "actions": crate::presenters::detail::actions(ctx, &layout, None, &values, None, &[], None),
+            "actions": crate::presenters::detail::actions(ctx, &layout, model_id, &values, None, &[], None),
         },
         "form": {
-            "tabs": crate::presenters::detail::tabs(ctx, &layout, None, &values),
-            "panels": crate::presenters::detail::panels(ctx, &formatting, &layout, None, &values, !can_save),
+            "tabs": crate::presenters::detail::tabs(ctx, &layout, model_id, &values),
+            "panels": crate::presenters::detail::panels(ctx, &formatting, &layout, model_id, &values, !can_save),
             "fields": crate::presenters::detail::writable_fields(&fields),
             "currency": crate::presenters::currency_config(ctx).await?,
             "language": crate::presenters::selected_language(ctx).await?,

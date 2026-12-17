@@ -697,6 +697,7 @@ impl Resource for NoerdUserResource {
             confirm: Some("Do you really want to log in as this user?"),
             needs_record: true,
             dialog: None,
+            bulk: false,
             permission: Operation::Update,
             channels: &["screen"],
         }]
@@ -712,11 +713,11 @@ impl Resource for NoerdUserResource {
             if !user.super_admin && !user.is_member_of(call.tenant_id()).await? {
                 return Ok(crate::resources::StepAnswer {
                     message: Some(call.t("This user does not belong to the selected tenant. Select one of their tenants to sign in as them.")),
-                    url: None,
+                    ..Default::default()
                 });
             }
             crate::impersonation::start(step.auth, step.request, &user).await?;
-            Ok(crate::resources::StepAnswer { message: None, url: crate::link::url("noerd.apps", &Map::new()) })
+            Ok(crate::resources::StepAnswer { url: crate::link::url("noerd.apps", &Map::new()), ..Default::default() })
         })
     }
 

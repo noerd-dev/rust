@@ -14,6 +14,8 @@ pub enum Cast {
     Bool,
     Int,
     Float,
+    /// `decimal:N`: read as a string with N places, like Eloquent.
+    Decimal(u8),
     Date,
     DateTime,
     /// `array`, `json`, `collection`: the column holds JSON.
@@ -180,6 +182,10 @@ pub fn cast_value(cast: Cast, value: Value) -> Value {
         (Cast::Int, Value::String(text)) => text.trim().parse::<i64>().map_or(Value::String(text), |number| json!(number)),
         (Cast::Int, Value::Bool(flag)) => json!(i64::from(flag)),
         (Cast::Float, Value::String(text)) => text.trim().parse::<f64>().map_or(Value::String(text), |number| json!(number)),
+        (Cast::Decimal(places), value) => match crate::format::numeric(&value) {
+            Some(number) => json!(format!("{number:.*}", usize::from(places))),
+            None => value,
+        },
         (Cast::Json, Value::String(text)) => serde_json::from_str(&text).unwrap_or(Value::Null),
         (Cast::DateTime, Value::String(text)) => crate::table::atom(&text).map_or(Value::String(text), Value::String),
         (Cast::Date, Value::String(text)) => Value::String(text.get(0..10).unwrap_or(&text).to_owned()),

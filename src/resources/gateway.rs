@@ -749,6 +749,13 @@ async fn check_closures(call: &Call, rules: &IndexMap<String, Vec<String>>, vali
     if errors.is_empty() { Ok(()) } else { Err(ResourceError::Validation(errors)) }
 }
 
+/// Validate $data against $rules that may hold the closure stand-ins (`noerd_reference:`, `noerd_options:`).
+pub async fn validate_checked(call: &Call, data: &Map<String, Value>, rules: &IndexMap<String, Vec<String>>, labels: &Map<String, Value>) -> Result<Map<String, Value>> {
+    let validated = validate(call, data, &validator_rules(rules), labels)?;
+    check_closures(call, rules, &validated).await?;
+    Ok(validated)
+}
+
 /// Rules without the closure stand-ins, for the validator.
 fn validator_rules(rules: &IndexMap<String, Vec<String>>) -> IndexMap<String, Vec<String>> {
     rules
@@ -757,7 +764,8 @@ fn validator_rules(rules: &IndexMap<String, Vec<String>>) -> IndexMap<String, Ve
         .collect()
 }
 
-async fn in_transaction<T, F>(work: F) -> Result<T>
+/// Run $work in one transaction; a refusal rolls it back and is answered as it is.
+pub async fn in_transaction<T, F>(work: F) -> Result<T>
 where
     F: AsyncFnOnce() -> Result<T>,
 {
@@ -947,7 +955,7 @@ pub async fn preview(call: &Call, values: Map<String, Value>, changed: &str, rec
 }
 
 /// The bridge to the validator port: Laravel rule strings, custom messages and attribute names.
-pub(crate) fn run_validator(
+pub fn run_validator(
     data: &Map<String, Value>,
     rules: &IndexMap<String, Vec<String>>,
     messages: &Map<String, Value>,
