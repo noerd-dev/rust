@@ -183,6 +183,12 @@ pub trait Resource: Send + Sync + 'static {
         })
     }
 
+    /// Whether the person may run $operation at all (PHP `permittedFor()`); `None` keeps the rule of every resource:
+    /// the screen's access rule and the object permission of the model.
+    fn permitted_for<'a>(&'a self, _call: &'a Call, _operation: Operation) -> BoxFuture<'a, laravel::Result<Option<bool>>> {
+        Box::pin(async { Ok(None) })
+    }
+
     /// Why $record cannot be deleted (PHP `deletionBlocker()`).
     fn deletion_blocker<'a>(&'a self, _call: &'a Call, _record: &'a Record) -> BoxFuture<'a, Result<Option<String>>> {
         Box::pin(async { Ok(None) })

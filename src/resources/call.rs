@@ -582,6 +582,9 @@ impl Call {
 
     /// PHP `Resource::permittedFor()`.
     pub async fn permitted_for(&self, operation: Operation) -> laravel::Result<bool> {
+        if let Some(permitted) = self.resource.permitted_for(self, operation).await? {
+            return Ok(permitted);
+        }
         Ok(self.context.ctx.user.is_some() && self.allows_access(Some(operation)).await? && self.object_permitted(operation).await?)
     }
 

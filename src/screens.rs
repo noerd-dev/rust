@@ -152,6 +152,12 @@ struct Visit {
 impl Visit {
     /// The screen of the route, after PHP's `ScreenAccessMiddleware`: `Err` carries the answer that refuses it.
     async fn of(inertia: Inertia, request: Request) -> Result<Self, Response> {
+        // PHP's `where('modelId', '[0-9]+')`: another value matches no route at all.
+        if let Some(model_id) = request.route("modelId")
+            && (model_id.is_empty() || !model_id.bytes().all(|byte| byte.is_ascii_digit()))
+        {
+            return Err(crate::errors::not_found(request).await);
+        }
         let ctx = Ctx::from(&request).await.map_err(|error| error.into_response())?;
         let screen = ctx.route.as_deref().and_then(routes::find).and_then(|route| route.screen);
         let Some(screen) = screen else {
@@ -163,11 +169,6 @@ impl Visit {
         let Some(tenant_id) = ctx.tenant_id() else {
             return Err(Redirect::to(&crate::routes::url_with("noerd.no-tenant", &[]).unwrap_or_default()).into_response());
         };
-        if let Some(model_id) = request.route("modelId")
-            && (model_id.is_empty() || !model_id.bytes().all(|byte| byte.is_ascii_digit()))
-        {
-            return Err(errors_page(&ctx, 404));
-        }
 
         let rules = screen_access::rules_of(&screen);
         let verdict = screen_access::verdict_of_all(&ctx, &rules, Some(tenant_id)).await.map_err(|error| error.into_response())?;
