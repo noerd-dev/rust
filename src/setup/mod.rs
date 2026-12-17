@@ -3,6 +3,8 @@
 pub mod collections;
 pub mod language_switch;
 pub mod languages;
+pub mod system_settings;
+pub mod tenant_apps;
 pub mod tenants;
 pub mod user_pages;
 pub mod users;
@@ -13,5 +15,6 @@ pub fn register() {
     crate::resources::register(tenants::NoerdTenantResource);
     crate::resources::register(users::NoerdUserResource);
     users::register_picklists();
+    crate::settings::register(system_settings::SystemSettings);
     crate::resources::register(collections::NoerdCollectionEntryResource);
 }

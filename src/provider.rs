@@ -50,18 +50,37 @@ impl ServiceProvider for NoerdServiceProvider {
                     route!(router, post, "noerd.apps.open", "/noerd/apps/{app}", crate::home::open);
                     route!(router, post, "noerd.shell.state", "/noerd/shell/state", crate::home::shell_state);
                     crate::screens::saved_filter_routes(router);
+                    route!(router, post, "noerd.impersonation.stop", "/noerd/impersonation/stop", crate::impersonation::stop_route);
                     router.middleware(crate::middleware::setup).group(|router| {
                         route!(router, get, "noerd.setup", "/noerd/setup", crate::setup::user_pages::to_users);
                         route!(router, get, "noerd.user.password", "/noerd/setup/users/{modelId}/password", crate::setup::user_pages::password_page);
                         route!(router, put, "noerd.user.password.update", "/noerd/setup/users/{modelId}/password", crate::setup::user_pages::update_password);
                         route!(router, get, "noerd.user.delete", "/noerd/setup/users/{modelId}/delete", crate::setup::user_pages::delete_page);
                         route!(router, delete, "noerd.user.delete.destroy", "/noerd/setup/users/{modelId}/delete", crate::setup::user_pages::destroy);
+                        route!(router, get, "noerd.tenant-apps", "/noerd/setup/tenant-apps", crate::setup::tenant_apps::show);
+                        route!(router, post, "noerd.tenant-apps.hidden", "/noerd/setup/tenant-apps/hidden", crate::setup::tenant_apps::hidden);
+                        route!(router, post, "noerd.tenant-apps.order", "/noerd/setup/tenant-apps/order", crate::setup::tenant_apps::order);
+                        route!(router, get, "noerd.system-settings", "/noerd/setup/system-settings", crate::setup::system_settings::show);
+                        route!(router, post, "noerd.system-settings.update", "/noerd/setup/system-settings", crate::setup::system_settings::update);
                     });
                     crate::screens::noerd("/noerd/setup/users", "noerd_user").name("noerd.users").register(router);
                     crate::screens::noerd("/noerd/setup/tenants", "noerd_tenant").name("noerd.tenants").except(&["create", "store", "destroy"]).register(router);
                     crate::screens::noerd("/noerd/setup/languages", "noerd_language").name("noerd.languages").register(router);
                     route!(router, post, "noerd.language.select", "/noerd/setup/languages/select", crate::setup::language_switch::select);
                     crate::screens::noerd("/noerd/setup/collections", "noerd_collection_entry").name("noerd.collections").register(router);
+                    router.middleware(crate::profile::profile).group(|router| {
+                        use laravel::http::middleware::Throttle;
+                        route!(router, get, "noerd.profile", "/noerd/user", crate::profile::show);
+                        route!(router, put, "noerd.profile.update", "/noerd/user", crate::profile::update);
+                        route!(router, put, "noerd.profile.password", "/noerd/user/password", crate::profile::password).middleware(Throttle::per_minute(6));
+                        route!(router, post, "noerd.profile.verification", "/noerd/user/email-verification", crate::profile::send_verification).middleware(Throttle::per_minute(6));
+                        route!(router, get, "noerd.profile.language", "/noerd/user/language", crate::profile::language);
+                        route!(router, put, "noerd.profile.language.update", "/noerd/user/language", crate::profile::update_language);
+                        route!(router, put, "noerd.profile.locale.update", "/noerd/user/locale", crate::profile::update_locale);
+                        route!(router, get, "noerd.profile.tenants", "/noerd/user/tenants", crate::profile::tenants);
+                        route!(router, get, "noerd.profile.delete", "/noerd/user/delete-account", crate::profile::delete_page);
+                        route!(router, delete, "noerd.profile.destroy", "/noerd/user/delete-account", crate::profile::destroy).middleware(Throttle::per_minute(6));
+                    });
                 });
             });
         });

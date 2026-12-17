@@ -944,7 +944,7 @@ pub async fn preview(call: &Call, values: Map<String, Value>, changed: &str, rec
 }
 
 /// The bridge to the validator port: Laravel rule strings, custom messages and attribute names.
-fn run_validator(
+pub(crate) fn run_validator(
     data: &Map<String, Value>,
     rules: &IndexMap<String, Vec<String>>,
     messages: &Map<String, Value>,

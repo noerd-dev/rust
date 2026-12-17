@@ -30,3 +30,11 @@ pub fn plain(status: StatusCode, message: &str) -> Response {
 
     (status, [("content-type", "text/html; charset=utf-8")], html).into_response()
 }
+
+/// PHP `abort($status)`: an empty JSON message for a request that wants JSON, else the error page.
+pub fn abort(request: &Request, status: StatusCode) -> Response {
+    if request.wants_json() {
+        return (status, laravel::axum::Json(json!({ "message": "" }))).into_response();
+    }
+    page(status)
+}
