@@ -1,6 +1,7 @@
 //! The routes of a resource's list and form (PHP `Route::noerd()`, `PendingScreenRegistration`, `ResourceController`,
 //! `ResourceListing`, `ResourceForm` and `ScreenAccessMiddleware`).
 
+use laravel::auth::Auth;
 use laravel::http::{IntoResponse, Json, Redirect, Request, Response, StatusCode};
 use laravel::inertia::{self, Inertia, Props, ValidationErrors};
 use laravel::routing::Router;
@@ -39,7 +40,7 @@ pub fn base_of(uri: &str) -> String {
     uri.split('/').filter(|part| !part.is_empty() && !part.starts_with('{')).collect::<Vec<_>>().join(".")
 }
 
-type Handler = fn(Inertia, Request) -> crate::shell::BoxFuture<'static, laravel::Result<Response>>;
+type Handler = fn(Inertia, Auth<crate::models::NoerdUser>, Request) -> crate::shell::BoxFuture<'static, laravel::Result<Response>>;
 
 impl Registration {
     pub fn name(mut self, base: &str) -> Self {
@@ -101,7 +102,7 @@ impl Registration {
         }
         let first = if resource.list_yaml().is_some() { ScreenKind::List } else { ScreenKind::Detail };
         routes.extend([
-            (first, &["POST"][..], format!("{uri}/{{modelId}}/actions/{{action}}"), ".action", boxed!(not_offered)),
+            (first, &["POST"][..], format!("{uri}/{{modelId}}/actions/{{action}}"), ".action", (|inertia: Inertia, auth: Auth<crate::models::NoerdUser>, request: Request| -> crate::shell::BoxFuture<'static, laravel::Result<Response>> { Box::pin(act(inertia, auth, request)) }) as Handler),
             (first, &["GET"][..], format!("{uri}/{{modelId}}/dialogs/{{dialog}}"), ".dialog", boxed!(not_offered)),
             (first, &["POST"][..], format!("{uri}/{{modelId}}/dialogs/{{dialog}}"), ".dialog.store", boxed!(not_offered)),
             (first, &["GET"][..], format!("{uri}/{{modelId}}/lookups/{{lookup}}"), ".lookup", boxed!(not_offered)),
@@ -128,7 +129,9 @@ impl Registration {
 
 macro_rules! boxed {
     ($handler:ident) => {
-        (|inertia: Inertia, request: Request| -> crate::shell::BoxFuture<'static, laravel::Result<Response>> { Box::pin($handler(inertia, request)) }) as Handler
+        (|inertia: Inertia, _auth: Auth<crate::models::NoerdUser>, request: Request| -> crate::shell::BoxFuture<'static, laravel::Result<Response>> {
+            Box::pin($handler(inertia, request))
+        }) as Handler
     };
 }
 use boxed;
@@ -221,11 +224,11 @@ impl Visit {
     }
 
     /// The form of the record as the resource shapes it for the request (PHP `WorksOnResource::detailYaml()`).
-    async fn form_call(&self) -> laravel::Result<Call> {
+    async fn form_call(&self) -> Result<Call, ResourceError> {
         let call = self.call(None).await?;
         let model_id = self.model_id().or_else(|| self.input().get("modelId").filter(|value| !value.is_null()).map(routes::scalar));
-        let layout = call.resource.detail_layout(call.detail_config(), self.query(), model_id.as_deref());
-        self.call(Some(layout)).await
+        let layout = call.resource.detail_layout(&call, call.detail_config(), self.query(), model_id.as_deref()).await?;
+        Ok(self.call(Some(layout)).await?)
     }
 
     /// The YAML scopes the query string fills (PHP `WorksOnResource::scope()`).
@@ -561,7 +564,7 @@ async fn store(inertia: Inertia, request: Request) -> laravel::Result<Response> 
         let id = record.get("id").cloned().unwrap_or(Value::Null);
         let page = if routes::has(&format!("{}.edit", visit.base)) { ".edit" } else { ".show" };
         let target = visit.url(page, with(&scope, &[("modelId", id)])).unwrap_or_else(|| "/".to_owned());
-        Ok(visit.go(&target, Some(visit.ctx.t("Saved"))))
+        Ok(visit.go(&target, Some(call.take_answer().unwrap_or_else(|| visit.ctx.t("Saved")))))
     })
     .await
 }
@@ -577,7 +580,7 @@ async fn update(inertia: Inertia, request: Request) -> laravel::Result<Response>
         }
         gateway::update(&call, &gateway::id_identifier(&model_id), &data).await?;
         let target = visit.url(".edit", with(&scope, &[("modelId", json!(model_id))])).unwrap_or_else(|| "/".to_owned());
-        Ok(visit.go(&target, Some(visit.ctx.t("Saved"))))
+        Ok(visit.go(&target, Some(call.take_answer().unwrap_or_else(|| visit.ctx.t("Saved")))))
     })
     .await
 }
@@ -588,7 +591,7 @@ async fn destroy(inertia: Inertia, request: Request) -> laravel::Result<Response
         let scope = visit.detail_scope(&call);
         let model_id = visit.model_id().unwrap_or_default();
         gateway::delete(&call, &gateway::id_identifier(&model_id)).await?;
-        let message = Some(visit.ctx.t("Deleted"));
+        let message = Some(call.take_answer().unwrap_or_else(|| visit.ctx.t("Deleted")));
         Ok(match visit.url(".index", scope) {
             Some(target) => visit.go(&target, message),
             None => visit.back(message),
@@ -618,6 +621,32 @@ async fn changed(inertia: Inertia, request: Request) -> laravel::Result<Response
         values.extend(visit.detail_scope(&call));
         let filled = gateway::preview(&call, values, &field, record.as_ref()).await?;
         Ok(Json(json!({ "values": filled })).into_response())
+    })
+    .await
+}
+
+/// Run a step of the resource on one record (PHP `ResourceForm::act()`); a dialog has its own route.
+async fn act(inertia: Inertia, auth: Auth<crate::models::NoerdUser>, request: Request) -> laravel::Result<Response> {
+    run(inertia, request, async |visit: &Visit| {
+        let name = visit.request.route("action").unwrap_or_default().to_owned();
+        let call = visit.form_call().await?;
+        let Some(action) = call.actions().into_iter().find(|action| action.name == name && !action.opens_dialog()) else {
+            return Err(ResourceError::NotFound);
+        };
+        if !call.permitted_for(action.permission).await? {
+            return Err(ResourceError::Forbidden(visit.ctx.t("This action is unauthorized.")));
+        }
+        let record = if action.needs_record {
+            Some(gateway::find(&call, &gateway::id_identifier(&visit.model_id().unwrap_or_default())).await?)
+        } else {
+            None
+        };
+        let step = resources::Step { auth: &auth, request: &visit.request };
+        let answer = call.resource.run_action(&call, &name, record.as_ref(), &step).await?;
+        Ok(match answer.url {
+            Some(url) => visit.go(&url, answer.message),
+            None => visit.back(answer.message),
+        })
     })
     .await
 }

@@ -50,8 +50,11 @@ impl ServiceProvider for NoerdServiceProvider {
                     route!(router, post, "noerd.apps.open", "/noerd/apps/{app}", crate::home::open);
                     route!(router, post, "noerd.shell.state", "/noerd/shell/state", crate::home::shell_state);
                     crate::screens::saved_filter_routes(router);
+                    crate::screens::noerd("/noerd/setup/users", "noerd_user").name("noerd.users").register(router);
                     crate::screens::noerd("/noerd/setup/tenants", "noerd_tenant").name("noerd.tenants").except(&["create", "store", "destroy"]).register(router);
                     crate::screens::noerd("/noerd/setup/languages", "noerd_language").name("noerd.languages").register(router);
+                    route!(router, post, "noerd.language.select", "/noerd/setup/languages/select", crate::setup::language_switch::select);
+                    crate::screens::noerd("/noerd/setup/collections", "noerd_collection_entry").name("noerd.collections").register(router);
                 });
             });
         });

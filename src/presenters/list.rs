@@ -77,7 +77,7 @@ fn is_filled(value: &Value) -> bool {
 /// The YAML of a list view as the screen shows it (PHP `ListPresenter::config()`).
 pub async fn config(call: &Call, view: &str, query: &Map<String, Value>) -> Result<Value, ResourceError> {
     let base = call.list_config(Some(view))?.unwrap_or_else(|| json!({}));
-    let mut config = call.resource.list_layout(base, query);
+    let mut config = call.resource.list_layout(call, base, query).await?;
     if let Some(columns) = config.get("columns").and_then(Value::as_array) {
         let kept: Vec<Value> = columns
             .iter()

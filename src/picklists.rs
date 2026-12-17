@@ -688,3 +688,18 @@ mod tests {
         assert_eq!(supported_locale(Some("xx-YY")), None);
     }
 }
+
+/// System Settings → Default Language while it is active, else the tenant's default setup language (PHP
+/// `NoerdSettings::defaultUserLanguage()`).
+pub async fn default_user_language(tenant_id: i64) -> laravel::Result<String> {
+    let codes: Vec<String> = language_rows(tenant_id, "sort_order").await?.iter().map(|row| php_text(row.get("code").unwrap_or(&Value::Null))).collect();
+    let fallback = default_language(tenant_id).await?;
+    if codes.is_empty() {
+        return Ok(fallback);
+    }
+    let configured = crate::formatting::settings_for(Some(tenant_id)).await?.and_then(|settings| settings.default_language);
+    if let Some(configured) = configured.filter(|code| codes.contains(code)) {
+        return Ok(configured);
+    }
+    Ok(if codes.contains(&fallback) { fallback } else { codes[0].clone() })
+}

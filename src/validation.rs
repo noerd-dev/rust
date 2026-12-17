@@ -2144,3 +2144,16 @@ mod tests {
         );
     }
 }
+
+/// The message of the rule $key for $attribute (`__('validation.unique')`), for a rule the validator does not run
+/// itself (a lookup in the database).
+pub fn line(locale: &str, key: &str, attribute: &str) -> String {
+    let lang = lang(locale);
+    let name = lang
+        .get("attributes")
+        .and_then(|attributes| attributes.get(attribute))
+        .and_then(Value::as_str)
+        .map_or_else(|| attribute.replace('_', " "), str::to_owned);
+    let message = lang.get(key).and_then(Value::as_str).unwrap_or(key);
+    strtr(message, &[(":attribute", &name), (":ATTRIBUTE", &name.to_uppercase()), (":Attribute", &ucfirst(&name))])
+}

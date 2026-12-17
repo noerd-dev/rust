@@ -72,6 +72,8 @@ pub struct Call {
     readable_relations: HashMap<String, bool>,
     permissions: Mutex<HashMap<String, bool>>,
     lists: Mutex<HashMap<String, ResourceList>>,
+    /// What a write tells the person instead of the standard message (PHP `Resource::answer()`).
+    answer: Mutex<Option<String>>,
 }
 
 /// The fields of a resource's contract with the columns of its table (PHP `ResourceDefinition::fields()`).
@@ -113,6 +115,16 @@ pub fn declared_of(resource: &dyn Resource, model: &ModelSpec) -> definition::De
 }
 
 impl Call {
+    /// Tell the person $message after the write (PHP `Resource::answer()`).
+    pub fn answer(&self, message: impl Into<String>) {
+        *self.answer.lock().expect("answer") = Some(message.into());
+    }
+
+    /// The message a write left, taken once.
+    pub fn take_answer(&self) -> Option<String> {
+        self.answer.lock().expect("answer").take()
+    }
+
     pub async fn new(resource: Arc<dyn Resource>, context: ResourceContext) -> laravel::Result<Self> {
         let model = resource.model();
         let definition = definition::build(&declared_of(&*resource, &model)).map_err(|message| crate::error(500, message))?;
@@ -175,6 +187,7 @@ impl Call {
             readable_relations,
             permissions: Mutex::new(HashMap::new()),
             lists: Mutex::new(HashMap::new()),
+            answer: Mutex::new(None),
         })
     }
 
@@ -243,6 +256,14 @@ impl Call {
             return true;
         }
         if path.starts_with("custom_attributes.") && declared.iter().any(|known| known == "custom_attributes") {
+            return true;
+        }
+        let prefix = format!("{path}.");
+        if declared.iter().any(|known| known.starts_with(&prefix)) {
+            return true;
+        }
+        // The keys of a map are whatever the schema stored with the record says.
+        if self.fields.iter().any(|field| field.kind == "map" && path.starts_with(&format!("{}.", field.name))) {
             return true;
         }
         self.relation_field(path).is_some()

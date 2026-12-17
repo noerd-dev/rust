@@ -107,3 +107,110 @@ pub fn frame_of(request: &Request) -> Option<&'static str> {
         _ => None,
     }
 }
+
+/// Put the query string in the form Laravel reports it (Symfony `HeaderUtils::normalizeQueryString()`): the
+/// parameters sorted by name, encoded per RFC 3986. The `url` of an Inertia page is read off it.
+#[middleware]
+pub async fn normalize_query(request: Request, next: Next) -> laravel::Result<Response> {
+    let Some(query) = request.uri().query().filter(|query| !query.is_empty()) else {
+        return Ok(next.run(request).await);
+    };
+    let normalized = normalize_query_string(query);
+    if normalized == query {
+        return Ok(next.run(request).await);
+    }
+    let mut http = request.into_http();
+    let path = http.uri().path().to_owned();
+    let target = if normalized.is_empty() { path } else { format!("{path}?{normalized}") };
+    if let Ok(uri) = target.parse::<laravel::axum::http::Uri>() {
+        http.extensions_mut().insert(laravel::axum::extract::OriginalUri(uri.clone()));
+        *http.uri_mut() = uri;
+    }
+    Ok(next.run(Request::from_http(http)).await)
+}
+
+#[derive(Debug)]
+enum QueryNode {
+    Value(String),
+    Nested(indexmap::IndexMap<String, QueryNode>),
+}
+
+/// Symfony `HeaderUtils::parseQuery()` + `ksort()` + `http_build_query(…, PHP_QUERY_RFC3986)`.
+pub fn normalize_query_string(query: &str) -> String {
+    let mut root: indexmap::IndexMap<String, QueryNode> = indexmap::IndexMap::new();
+    for (key, value) in form_urlencoded::parse(query.as_bytes()) {
+        let (name, rest) = match key.find('[') {
+            Some(at) if at > 0 && key[at..].contains(']') => (key[..at].to_owned(), Some(key[at..].to_owned())),
+            _ => (key.to_string(), None),
+        };
+        let Some(rest) = rest else {
+            root.insert(name, QueryNode::Value(value.into_owned()));
+            continue;
+        };
+        let mut segments = Vec::new();
+        let mut remaining = rest.as_str();
+        while let Some(stripped) = remaining.strip_prefix('[') {
+            let Some(end) = stripped.find(']') else { break };
+            segments.push(stripped[..end].to_owned());
+            remaining = &stripped[end + 1..];
+        }
+        let mut node = root.entry(name).or_insert_with(|| QueryNode::Nested(indexmap::IndexMap::new()));
+        for (index, segment) in segments.iter().enumerate() {
+            if !matches!(node, QueryNode::Nested(_)) {
+                *node = QueryNode::Nested(indexmap::IndexMap::new());
+            }
+            let QueryNode::Nested(map) = node else { unreachable!() };
+            let key = if segment.is_empty() {
+                map.keys().filter_map(|key| key.parse::<i64>().ok()).max().map_or(0, |max| max + 1).to_string()
+            } else {
+                segment.clone()
+            };
+            if index + 1 == segments.len() {
+                map.insert(key, QueryNode::Value(value.to_string()));
+                break;
+            }
+            node = map.entry(key).or_insert_with(|| QueryNode::Nested(indexmap::IndexMap::new()));
+        }
+    }
+    root.sort_keys();
+    let mut parts = Vec::new();
+    for (key, node) in &root {
+        build_query(&encode_rfc3986(key), node, &mut parts);
+    }
+    parts.join("&")
+}
+
+fn build_query(prefix: &str, node: &QueryNode, parts: &mut Vec<String>) {
+    match node {
+        QueryNode::Value(value) => parts.push(format!("{prefix}={}", encode_rfc3986(value))),
+        QueryNode::Nested(map) => {
+            for (key, child) in map {
+                build_query(&format!("{prefix}%5B{}%5D", encode_rfc3986(key)), child, parts);
+            }
+        }
+    }
+}
+
+fn encode_rfc3986(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod query_tests {
+    use super::normalize_query_string;
+
+    #[test]
+    fn sorts_and_encodes_like_symfony() {
+        assert_eq!(normalize_query_string("sort=name&filter[tenant_id]=none"), "filter%5Btenant_id%5D=none&sort=name");
+        assert_eq!(normalize_query_string("search=a+b&page=2"), "page=2&search=a%20b");
+        assert_eq!(normalize_query_string("cf[]=x&cf[]=y"), "cf%5B0%5D=x&cf%5B1%5D=y");
+    }
+}

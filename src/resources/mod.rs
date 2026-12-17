@@ -107,12 +107,14 @@ pub trait Resource: Send + Sync + 'static {
         Box::pin(async { Ok(Record::new()) })
     }
 
-    fn list_layout(&self, config: Value, _query: &Map<String, Value>) -> Value {
-        config
+    /// The list YAML as the resource shapes it for the request (PHP `listLayout()`).
+    fn list_layout<'a>(&'a self, _call: &'a Call, config: Value, _query: &'a Map<String, Value>) -> BoxFuture<'a, Result<Value>> {
+        Box::pin(async move { Ok(config) })
     }
 
-    fn detail_layout(&self, layout: Value, _query: &Map<String, Value>, _model_id: Option<&str>) -> Value {
-        layout
+    /// The form YAML as the resource shapes it for the request (PHP `detailLayout()`).
+    fn detail_layout<'a>(&'a self, _call: &'a Call, layout: Value, _query: &'a Map<String, Value>, _model_id: Option<&'a str>) -> BoxFuture<'a, Result<Value>> {
+        Box::pin(async move { Ok(layout) })
     }
 
     fn list_props<'a>(&'a self, _call: &'a Call, _query: &'a Map<String, Value>) -> BoxFuture<'a, Result<Map<String, Value>>> {
@@ -164,6 +166,16 @@ pub trait Resource: Send + Sync + 'static {
     }
 
     /// The value of $field of $record (PHP `currentValue()`).
+    /// Fields the read shape leaves out entirely (PHP `values()` dropping write-only keys).
+    fn hidden_values(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Load what `current_value` reads beyond the row into $records (PHP `eagerLoads()`), before they are read.
+    fn load<'a>(&'a self, _call: &'a Call, _records: &'a mut [Record]) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     fn current_value(&self, _call: &Call, record: &Record, field: &str) -> Value {
         crate::link::data_get(&Value::Object(record.clone()), field).cloned().unwrap_or(Value::Null)
     }
@@ -200,6 +212,11 @@ pub trait Resource: Send + Sync + 'static {
     }
 
     /// The read-only questions of the resource (PHP `lookups()`).
+    /// Run the action $action (PHP `Step::handle()`), on $record when it needs one.
+    fn run_action<'a>(&'a self, _call: &'a Call, _action: &'a str, _record: Option<&'a Record>, _step: &'a Step<'a>) -> BoxFuture<'a, Result<StepAnswer>> {
+        Box::pin(async { Err(ResourceError::NotFound) })
+    }
+
     fn lookups(&self) -> Vec<ResourceLookup> {
         Vec::new()
     }
@@ -236,6 +253,19 @@ impl ResourceAction {
     pub fn runs_on(&self, channel: &str) -> bool {
         self.channels.is_empty() || self.channels.contains(&channel)
     }
+}
+
+/// What a step tells the person (PHP `Answer`): a message, the page to go on to.
+#[derive(Clone, Debug, Default)]
+pub struct StepAnswer {
+    pub message: Option<String>,
+    pub url: Option<String>,
+}
+
+/// What a step may reach beyond its call: the sign-in and the request.
+pub struct Step<'a> {
+    pub auth: &'a laravel::auth::Auth<crate::models::NoerdUser>,
+    pub request: &'a laravel::http::Request,
 }
 
 /// A read-only question of a resource (PHP `ResourceLookup`).

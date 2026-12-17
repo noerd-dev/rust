@@ -244,7 +244,9 @@ pub async fn page(call: &Call, input: &Map<String, Value>, prepare: Option<&(dyn
     let page = validated.get("page").and_then(Value::as_i64).unwrap_or(1);
     let total = query.clone().unordered().count().await? as i64;
     let rows = crate::table::rows(&query.for_page(page as u64, per_page as u64)).await?;
-    Ok(Page { rows: rows.into_iter().map(|row| call.model.read(row)).collect(), total, page, per_page })
+    let mut rows: Vec<Record> = rows.into_iter().map(|row| call.model.read(row)).collect();
+    call.resource.load(call, &mut rows).await?;
+    Ok(Page { rows, total, page, per_page })
 }
 
 /// Load the related rows of $paths into $records under the relation's name.
@@ -325,6 +327,9 @@ pub fn values(call: &Call, record: &Record, paths: &[String]) -> Record {
         }
         let value = if field.write_only { Value::Null } else { field.read_value(resource.current_value(call, record, &field.name)) };
         data_set(&mut values, &field.name, value);
+    }
+    for hidden in resource.hidden_values() {
+        values.shift_remove(*hidden);
     }
     for path in paths {
         if data_get(&Value::Object(values.clone()), path).is_none() {
@@ -434,7 +439,9 @@ pub async fn find(call: &Call, identifier: &Map<String, Value>) -> Result<Record
         Some(valid) => call.resource.find_record(call, &valid).await?,
         None => None,
     };
-    record.ok_or(ResourceError::NotFound)
+    let mut loaded = vec![record.ok_or(ResourceError::NotFound)?];
+    call.resource.load(call, &mut loaded).await?;
+    Ok(loaded.remove(0))
 }
 
 pub fn id_identifier(id: &str) -> Map<String, Value> {
@@ -847,7 +854,7 @@ fn writable(call: &Call, record: Option<&Record>, mut data: Map<String, Value>) 
     data
 }
 
-fn now() -> String {
+pub fn now() -> String {
     laravel::now().strftime("%Y-%m-%d %H:%M:%S").to_string()
 }
 
