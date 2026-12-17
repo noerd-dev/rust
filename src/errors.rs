@@ -11,7 +11,11 @@ pub fn page(status: StatusCode) -> Response {
 /// A URL no route answers: beneath the core's prefix the error page of noerd, rendered without a session for nobody;
 /// elsewhere the plain 404 of the application (PHP `bootErrorPages`).
 pub async fn not_found(request: Request) -> Response {
-    if !crate::routes::owns_path(request.path()) || request.wants_json() {
+    if request.wants_json() {
+        let route = request.path().trim_start_matches('/');
+        return (StatusCode::NOT_FOUND, laravel::axum::Json(json!({ "message": format!("The route {route} could not be found.") }))).into_response();
+    }
+    if !crate::routes::owns_path(request.path()) {
         return plain(StatusCode::NOT_FOUND, "Not Found");
     }
 

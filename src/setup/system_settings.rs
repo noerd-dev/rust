@@ -89,7 +89,7 @@ fn answer_error(ctx: &Ctx, inertia: &Inertia, request: &Request, error: Resource
         ResourceError::Forbidden(_) => crate::errors::page(StatusCode::FORBIDDEN),
         ResourceError::NotFound => crate::errors::page(StatusCode::NOT_FOUND),
         ResourceError::Other(error) => error.into_response(),
-        ResourceError::Refused(message) | ResourceError::Conflict(message) => crate::errors::plain(StatusCode::UNPROCESSABLE_ENTITY, &message),
+        ResourceError::Refused(message) | ResourceError::Conflict(message) | ResourceError::Unknown(message) => crate::errors::plain(StatusCode::UNPROCESSABLE_ENTITY, &message),
     }
 }
 

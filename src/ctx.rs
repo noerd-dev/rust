@@ -79,6 +79,30 @@ impl Ctx {
         })
     }
 
+    /// The context of an API request (PHP `ActAsResourceApiUser`): the person behind the token in the tenant
+    /// the token or their setting names, in their own language.
+    pub async fn for_api(request: &Request, user: NoerdUser, tenant_id: i64) -> laravel::Result<Self> {
+        let session = request.session()?.clone();
+        let locale = offered_locale(&user.locale().await?, Some(tenant_id)).await?;
+        let method = request.method().as_str().to_owned();
+        let route = request.current_route().and_then(|route| crate::routes::name_of(&method, route.uri()));
+        Ok(Self {
+            session,
+            user: Some(user),
+            locale,
+            method,
+            path: request.path().to_owned(),
+            query: crate::routes::parse_query(request.uri().query().unwrap_or_default()),
+            route,
+            frame: None,
+            referer: None,
+            origin: request.origin(),
+            expects_data: true,
+            mac: false,
+            selected_tenant: std::sync::Arc::new(std::sync::RwLock::new(Some(tenant_id))),
+        })
+    }
+
     /// $key in the person's language.
     pub fn t(&self, key: &str) -> String {
         crate::i18n::translate(&self.locale, key)

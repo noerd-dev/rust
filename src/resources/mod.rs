@@ -33,6 +33,8 @@ pub enum ResourceError {
     /// The record changed since it was read: HTTP 409.
     Conflict(String),
     NotFound,
+    /// The call names what the resource lacks: a field, an action, a lookup (PHP `InvalidArgumentException`).
+    Unknown(String),
     Forbidden(String),
     Other(laravel::Error),
 }
@@ -52,7 +54,7 @@ impl ResourceError {
 
     pub fn status(&self) -> u16 {
         match self {
-            Self::Validation(_) | Self::Refused(_) => 422,
+            Self::Validation(_) | Self::Refused(_) | Self::Unknown(_) => 422,
             Self::Conflict(_) => 409,
             Self::NotFound => 404,
             Self::Forbidden(_) => 403,
@@ -65,7 +67,7 @@ impl ResourceError {
         match self {
             Self::Other(error) => error,
             Self::Validation(errors) => crate::error(422, errors.values().flatten().next().cloned().unwrap_or_default()),
-            Self::Refused(message) => crate::error(422, message),
+            Self::Refused(message) | Self::Unknown(message) => crate::error(422, message),
             Self::Conflict(message) => crate::error(409, message),
             Self::NotFound => crate::error(404, "Not Found"),
             Self::Forbidden(message) => crate::error(403, message),

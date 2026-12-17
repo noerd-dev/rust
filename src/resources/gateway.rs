@@ -240,8 +240,9 @@ pub async fn page(call: &Call, input: &Map<String, Value>, prepare: Option<&(dyn
     if let Some(prepare) = prepare {
         query = prepare(query);
     }
-    let per_page = validated.get("per_page").and_then(Value::as_i64).unwrap_or(DEFAULT_PER_PAGE);
-    let page = validated.get("page").and_then(Value::as_i64).unwrap_or(1);
+    let integer = |value: &Value| value.as_i64().or_else(|| value.as_str().and_then(|text| text.parse().ok()));
+    let per_page = validated.get("per_page").and_then(integer).unwrap_or(DEFAULT_PER_PAGE);
+    let page = validated.get("page").and_then(integer).unwrap_or(1);
     let total = query.clone().unordered().count().await? as i64;
     let rows = crate::table::rows(&query.for_page(page as u64, per_page as u64)).await?;
     let mut rows: Vec<Record> = rows.into_iter().map(|row| call.model.read(row)).collect();
@@ -885,9 +886,11 @@ pub async fn insert(call: &Call, data: Map<String, Value>) -> laravel::Result<Re
         data.insert("created_at".into(), json!(now));
         data.insert("updated_at".into(), json!(now));
     }
-    let id = db::table(call.model.table.clone()).insert_get_id(crate::table::values(&storable(call, data)), "id").await?;
-    let query = db::table(call.model.table.clone()).filter(col("id").eq(id));
-    Ok(call.model.read(crate::table::first(&query).await?.unwrap_or_default()))
+    let mut stored = storable(call, data);
+    let id = db::table(call.model.table.clone()).insert_get_id(crate::table::values(&stored), "id").await?;
+    // Like a created Eloquent model: what was written and the id, never the columns the database filled in.
+    stored.insert("id".into(), json!(id));
+    Ok(call.model.read(stored))
 }
 
 /// Update the row of $record and read it back (PHP `ModelResource::performUpdate()`).
@@ -923,7 +926,7 @@ pub async fn delete_row(call: &Call, record: &Record) -> laravel::Result<()> {
 /// The values a field change fills in (PHP `RecordWriter::preview()`).
 pub async fn preview(call: &Call, values: Map<String, Value>, changed: &str, record: Option<&Record>) -> Result<Map<String, Value>> {
     if !call.resource.reactions().contains(&changed) {
-        return Err(ResourceError::Refused(format!("Nothing follows from the field [{changed}] of the resource [{}].", call.key())));
+        return Err(ResourceError::Unknown(format!("Nothing follows from the field [{changed}] of the resource [{}].", call.key())));
     }
     let answer = call.resource.react(call, changed, values.clone(), record).await?;
     let layout = call.layout(&Value::Null);

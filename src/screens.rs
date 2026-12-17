@@ -288,7 +288,7 @@ impl Visit {
         let data = crate::frame::active(&self.request) || self.ctx.expects_data || self.request.wants_json();
         match error {
             ResourceError::Validation(errors) => crate::frame::invalid(&self.ctx, &self.inertia, data, errors),
-            ResourceError::Refused(message) => self.refused(message, false, data),
+            ResourceError::Refused(message) | ResourceError::Unknown(message) => self.refused(message, false, data),
             ResourceError::Conflict(message) => self.refused(message, true, data),
             ResourceError::NotFound => status_answer(&self.ctx, 404, "Not Found", data),
             ResourceError::Forbidden(message) => status_answer(&self.ctx, 403, &message, data),

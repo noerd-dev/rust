@@ -28,6 +28,25 @@ impl ServiceProvider for NoerdServiceProvider {
         app.routing().web(|router| {
             route!(router, get, "noerd.brand.css", "/noerd/brand.css", crate::shared::brand_css);
 
+            router.without_middleware::<laravel::http::middleware::PreventRequestForgery>().group(|router| {
+                let base = crate::api::BASE;
+                route!(router, get, "noerd.resources.index", &format!("{base}/{{plural}}"), crate::api::index);
+                route!(router, post, "noerd.resources.store", &format!("{base}/{{plural}}"), crate::api::store);
+                route!(router, get, "noerd.resources.schema", &format!("{base}/{{plural}}/schema"), crate::api::schema);
+                route!(router, get, "noerd.resources.options", &format!("{base}/{{plural}}/options/{{field}}"), crate::api::options);
+                route!(router, post, "noerd.resources.preview", &format!("{base}/{{plural}}/preview/{{field}}"), crate::api::preview);
+                route!(router, get, "noerd.resources.show", &format!("{base}/{{plural}}/{{id}}"), crate::api::show);
+                route!(router, put, "noerd.resources.update", &format!("{base}/{{plural}}/{{id}}"), crate::api::update);
+                router.patch(&format!("{base}/{{plural}}/{{id}}"), crate::api::update);
+                route!(router, delete, "noerd.resources.destroy", &format!("{base}/{{plural}}/{{id}}"), crate::api::destroy);
+                route!(router, post, "noerd.resources.action", &format!("{base}/{{plural}}/{{id}}/actions/{{action}}"), crate::api::act);
+                route!(router, post, "noerd.resources.action.type", &format!("{base}/{{plural}}/actions/{{action}}"), crate::api::act);
+                route!(router, post, "noerd.resources.dialog", &format!("{base}/{{plural}}/{{id}}/dialogs/{{dialog}}"), crate::api::act);
+                route!(router, post, "noerd.resources.dialog.type", &format!("{base}/{{plural}}/dialogs/{{dialog}}"), crate::api::act);
+                route!(router, get, "noerd.resources.lookup", &format!("{base}/{{plural}}/{{id}}/lookups/{{lookup}}"), crate::api::look_up);
+                route!(router, get, "noerd.resources.lookup.type", &format!("{base}/{{plural}}/lookups/{{lookup}}"), crate::api::look_up);
+            });
+
             router.middleware(redirect_if_noerd_authenticated).group(|router| {
                 route!(router, get, "noerd.login", "/noerd/login", crate::auth::login_page);
                 route!(router, post, "noerd.login.store", "/noerd/login", crate::auth::login);
