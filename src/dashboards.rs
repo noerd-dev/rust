@@ -38,21 +38,29 @@ impl Dashboard for YamlDashboard {
 }
 
 static REGISTRY: LazyLock<RwLock<HashMap<&'static str, Arc<dyn Dashboard>>>> = LazyLock::new(Default::default);
+static PAGES: LazyLock<RwLock<HashMap<String, String>>> = LazyLock::new(Default::default);
 
 /// The route line of a dashboard (PHP `Route::noerd('hr', HrDashboard::class)`).
 pub struct Registration {
     uri: String,
     dashboard: Arc<dyn Dashboard>,
     name: Option<String>,
+    page: Option<String>,
 }
 
 pub fn noerd(uri: &str, dashboard: impl Dashboard) -> Registration {
-    Registration { uri: format!("/{}", uri.trim_matches('/')), dashboard: Arc::new(dashboard), name: None }
+    Registration { uri: format!("/{}", uri.trim_matches('/')), dashboard: Arc::new(dashboard), name: None, page: None }
 }
 
 impl Registration {
     pub fn name(mut self, base: &str) -> Self {
         self.name = Some(base.to_owned());
+        self
+    }
+
+    /// The Inertia page instead of the one the YAML names (PHP `new Screen(ScreenKind::Dashboard, 'noerd/Dashboard', …)`).
+    pub fn page(mut self, page: &str) -> Self {
+        self.page = Some(page.to_owned());
         self
     }
 
@@ -69,6 +77,9 @@ impl Registration {
             component: Some(yaml.to_owned()),
             base: Some(base.clone()),
         };
+        if let Some(page) = self.page {
+            PAGES.write().expect("dashboard pages").insert(base.clone(), page);
+        }
         crate::routes::name_screen(&base, "GET", &self.uri, screen, Vec::new());
         router.get(&self.uri, show);
     }
@@ -215,6 +226,7 @@ async fn show(request: Request) -> laravel::Result<Response> {
     for (key, value) in dashboard.props(&ctx).await? {
         props.insert(key, value);
     }
-    let page = crate::app_configs::naming::page_of_component(dashboard.yaml()).unwrap_or_default();
+    let named = screen.base.as_ref().and_then(|base| PAGES.read().expect("dashboard pages").get(base).cloned());
+    let page = named.or_else(|| crate::app_configs::naming::page_of_component(dashboard.yaml())).unwrap_or_default();
     Ok(inertia::render(&page, props).into_response())
 }

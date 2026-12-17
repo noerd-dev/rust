@@ -331,6 +331,8 @@ pub async fn present(ctx: &Ctx, resource: Arc<dyn Resource>, query: &Map<String,
     } else {
         None
     };
+    let update = if denied || state.select { None } else { update_target(call, route).await? };
+    let edits = update.as_ref().map_or_else(Map::new, |fields| editors(ctx, &state.columns, fields));
     let group = if denied { None } else { ListGroup::of(&state.config) };
     let total_weight = match state.columns.iter().map(weight).sum::<f64>() {
         weight if weight == 0.0 => 1.0,
@@ -358,7 +360,7 @@ pub async fn present(ctx: &Ctx, resource: Arc<dyn Resource>, query: &Map<String,
                 } else {
                     Value::Null
                 },
-                "edit": Value::Null,
+                "edit": edits.get(field).cloned().unwrap_or(Value::Null),
             })
         })
         .collect();
@@ -378,13 +380,17 @@ pub async fn present(ctx: &Ctx, resource: Arc<dyn Resource>, query: &Map<String,
                 "link": link,
                 "values": if state.select { row_value.clone() } else { Value::Null },
                 "group": group.as_ref().map_or(Value::Null, |group| json!(ListGroup::key(data_get(&row_value, &group.field)))),
-                "updateUrl": Value::Null,
+                "updateUrl": if edits.is_empty() || id.is_empty() { Value::Null } else { update_url(route, &id, scope) },
                 "cells": state.columns.iter().map(|column| {
-                    if column.get("field").and_then(Value::as_str) == Some(ACTION_COLUMN) {
-                        json!({ "kind": "rowActions", "actions": menu })
-                    } else {
-                        cell(ctx, &formatting, column, &row_value, as_page)
+                    let field = column.get("field").and_then(Value::as_str).unwrap_or_default();
+                    if field == ACTION_COLUMN {
+                        return json!({ "kind": "rowActions", "actions": menu });
                     }
+                    let mut cell = cell(ctx, &formatting, column, &row_value, as_page);
+                    if edits.contains_key(field) && let Some(map) = cell.as_object_mut() {
+                        map.insert("value".into(), data_get(&row_value, field).cloned().unwrap_or(Value::Null));
+                    }
+                    cell
                 }).collect::<Vec<_>>(),
             })
         })
@@ -431,7 +437,10 @@ pub async fn present(ctx: &Ctx, resource: Arc<dyn Resource>, query: &Map<String,
         "columns": columns,
         "rows": presented_rows,
         "groups": groups,
-        "reorderUrl": Value::Null,
+        "reorderUrl": match (&update, &group) {
+            (Some(fields), None) => reorder_url(&state, fields, route),
+            _ => Value::Null,
+        },
         "rowCount": rows.len(),
         "multiSelect": !bulk_actions.is_empty() || (state.select_many && !denied),
         "returnsSelection": state.select_many && !denied,
@@ -444,6 +453,96 @@ pub async fn present(ctx: &Ctx, resource: Arc<dyn Resource>, query: &Map<String,
         "header": header,
         "grid": Value::Null,
     }))
+}
+
+/// The form fields the person may change from the list, by name; `None` without the permission or the form (PHP
+/// `ListPresenter::updateTarget()`).
+async fn update_target(call: &Call, route: Option<&str>) -> Result<Option<Map<String, Value>>, ResourceError> {
+    let Some(route) = route else { return Ok(None) };
+    if call.resource.detail_yaml().is_none()
+        || !crate::routes::has(&format!("{route}.update"))
+        || !crate::screen_access::opens(&format!("{route}.edit"))
+        || !crate::resources::call::object_gate(&call.context, Operation::Update, &call.model.class).await?
+    {
+        return Ok(None);
+    }
+    let layout = call.detail_config();
+    let fields = layout.get("fields").and_then(Value::as_array).cloned().unwrap_or_default();
+    let writable = if link::truthy(layout.get("readOnly")) { Vec::new() } else { crate::presenters::detail::writable_fields(&fields) };
+    let mut by_name = Map::new();
+    layout::walk(&fields, &mut |field| {
+        if let Some(name) = layout::field_name(field)
+            && writable.iter().any(|known| known == name)
+        {
+            by_name.insert(name.to_owned(), field.clone());
+        }
+    });
+    Ok(Some(by_name))
+}
+
+/// How an `editable: true` column is edited in its cell, read off the form field of the same name (PHP
+/// `ListPresenter::editors()`).
+fn editors(ctx: &Ctx, columns: &[Value], fields: &Map<String, Value>) -> Map<String, Value> {
+    let mut editors = Map::new();
+    for column in columns {
+        let name = column.get("field").map(crate::routes::scalar).unwrap_or_default();
+        let field = if column.get("editable") == Some(&Value::Bool(true)) { fields.get(&name) } else { None };
+        let Some(field) = field else { continue };
+        let field_type = field.get("type").map_or_else(|| "text".to_owned(), crate::routes::scalar);
+        let kind = match field_type.as_str() {
+            "" | "text" | "email" | "phone" | "tel" | "url" => "text",
+            "number" | "currency" => "number",
+            "date" => "date",
+            "checkbox" => "checkbox",
+            "select" | "picklist" => "select",
+            _ => continue,
+        };
+        let rows = if kind == "select" { layout::option_rows(field) } else { None };
+        let options: Vec<Value> = rows
+            .as_ref()
+            .map(layout::option_entries)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(_, option)| match option {
+                Value::Object(option) => {
+                    let value = option.get("value").map(crate::routes::scalar).unwrap_or_default();
+                    let label = option.get("label").or(option.get("value")).map(crate::routes::scalar).unwrap_or_default();
+                    json!({ "value": value, "label": ctx.t(&label) })
+                }
+                scalar => {
+                    let text = crate::routes::scalar(&scalar);
+                    json!({ "value": text, "label": ctx.t(&text) })
+                }
+            })
+            .collect();
+        let step = if kind == "number" {
+            json!(field.get("step").map_or_else(|| if field_type == "currency" { "0.01".to_owned() } else { "any".to_owned() }, crate::routes::scalar))
+        } else {
+            Value::Null
+        };
+        editors.insert(name, json!({ "kind": kind, "options": options, "required": field.get("required") == Some(&Value::Bool(true)), "step": step }));
+    }
+    editors
+}
+
+fn update_url(route: Option<&str>, id: &str, scope: &Map<String, Value>) -> Value {
+    let Some(route) = route else { return Value::Null };
+    let mut arguments = Map::new();
+    arguments.insert("modelId".into(), json!(id));
+    arguments.extend(scope.clone());
+    link::url(&format!("{route}.update"), &arguments).map_or(Value::Null, Value::String)
+}
+
+/// Where the rows are sorted by hand: only while the whole order is in view (PHP `ListPresenter::reorderUrl()`).
+fn reorder_url(state: &ListState, fields: &Map<String, Value>, route: Option<&str>) -> Value {
+    let Some(field) = state.config.get("reorder").and_then(Value::as_str) else { return Value::Null };
+    let filters_beyond_scope = state.input.get("filters").and_then(Value::as_object).is_some_and(|filters| filters.keys().any(|key| !state.scope.contains_key(key)));
+    let narrowed = state.input.contains_key("search") || state.input.contains_key("column_filters") || filters_beyond_scope;
+    let Some(route) = route else { return Value::Null };
+    if !fields.contains_key(field) || narrowed || state.sort_field.as_deref() != Some(field) || !state.sort_asc {
+        return Value::Null;
+    }
+    link::url(&format!("{route}.reorder"), &state.scope).map_or(Value::Null, Value::String)
 }
 
 /// How a row opens its record.

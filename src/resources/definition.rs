@@ -39,10 +39,10 @@ impl Operation {
     /// The object gate of the operation (PHP `AccessHelper::can{Read,Create,Write,Delete}Object`).
     pub fn ability(self) -> &'static str {
         match self {
-            Self::List | Self::Get => "readObject",
-            Self::Create => "createObject",
-            Self::Update => "writeObject",
-            Self::Delete => "deleteObject",
+            Self::List | Self::Get => crate::access::OBJECT_READ,
+            Self::Create => crate::access::OBJECT_CREATE,
+            Self::Update => crate::access::OBJECT_WRITE,
+            Self::Delete => crate::access::OBJECT_DELETE,
         }
     }
 }

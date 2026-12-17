@@ -255,7 +255,7 @@ pub async fn permitted(settings: &dyn Settings, ctx: &Ctx, write: bool) -> larav
     }
     let actor = crate::access::Actor { id: user.id, super_admin: user.super_admin };
     for model in settings.models() {
-        let ability = if write { "writeObject" } else { "readObject" };
+        let ability = if write { crate::access::OBJECT_WRITE } else { crate::access::OBJECT_READ };
         if !crate::access::object(&actor, tenant_id, ability, &model.model.class).await? {
             return Ok(false);
         }

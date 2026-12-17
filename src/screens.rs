@@ -84,7 +84,7 @@ impl Registration {
                 (ScreenKind::List, &["GET"][..], uri.clone(), ".index", boxed!(index)),
                 (ScreenKind::List, &["GET"][..], format!("{uri}/export"), ".export", boxed!(export)),
                 (ScreenKind::List, &["POST"][..], format!("{uri}/bulk/{{action}}"), ".bulk", boxed!(bulk)),
-                (ScreenKind::List, &["POST"][..], format!("{uri}/reorder"), ".reorder", boxed!(not_offered)),
+                (ScreenKind::List, &["POST"][..], format!("{uri}/reorder"), ".reorder", boxed!(reorder)),
                 (ScreenKind::List, &["GET"][..], format!("{uri}/dialogs/{{dialog}}"), ".type-dialog", with_auth!(crate::dialogs::show)),
                 (ScreenKind::List, &["POST"][..], format!("{uri}/dialogs/{{dialog}}"), ".type-dialog.store", with_auth!(crate::dialogs::store)),
             ]);
@@ -724,6 +724,65 @@ async fn export(inertia: Inertia, request: Request) -> laravel::Result<Response>
             return Err(ResourceError::NotFound);
         }
         Err(ResourceError::NotFound)
+    })
+    .await
+}
+
+/// At most so many records a list sorts by hand (PHP `ResourceListing::REORDER_LIMIT`).
+const REORDER_LIMIT: usize = 1000;
+
+/// Put the rows of a page into the order sent: an update of the `reorder:` field for every record that moved (PHP
+/// `ResourceListing::reorder()`).
+async fn reorder(inertia: Inertia, request: Request) -> laravel::Result<Response> {
+    run(inertia, request, async |visit: &Visit| {
+        let call = visit.call(None).await?;
+        let config = visit.list_config(&call);
+        let Some(field) = config.get("reorder").and_then(Value::as_str).map(str::to_owned) else {
+            return Err(ResourceError::NotFound);
+        };
+        let mut ids: Vec<String> = Vec::new();
+        for id in visit.input().get("ids").and_then(Value::as_array).into_iter().flatten().filter(|id| id.is_string() || id.is_number() || id.is_boolean()) {
+            let id = routes::scalar(id);
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        if ids.is_empty() || ids.len() > list::MAX_PER_PAGE as usize {
+            return Ok(status_answer(&visit.ctx, 422, "", true));
+        }
+        gateway::authorize(&call, resources::Operation::List).await?;
+        let query = gateway::query(&call, None, &visit.scope(&config), None)?
+            .order_by(laravel::db::col(call.model.qualify(&field)).asc())
+            .order_by(laravel::db::col(call.model.qualify("id")).asc())
+            .limit((REORDER_LIMIT + 1) as u64);
+        let stored: Vec<(String, Value)> = crate::table::rows(&query)
+            .await?
+            .into_iter()
+            .map(|row| (row.get("id").map(routes::scalar).unwrap_or_default(), row.get(&field).cloned().unwrap_or(Value::Null)))
+            .collect();
+        if stored.len() > REORDER_LIMIT || ids.iter().any(|id| !stored.iter().any(|(known, _)| known == id)) {
+            return Ok(status_answer(&visit.ctx, 422, "", true));
+        }
+        let mut moved = ids.iter();
+        let order: Vec<&str> = stored.iter().map(|(id, _)| if ids.contains(id) { moved.next().map_or(id.as_str(), String::as_str) } else { id.as_str() }).collect();
+        let mut numbers: Vec<Value> = stored.iter().map(|(_, number)| number.clone()).collect();
+        let texts: Vec<String> = numbers.iter().map(routes::scalar).collect();
+        if numbers.iter().any(Value::is_null) || texts.iter().enumerate().any(|(index, text)| texts[..index].contains(text)) {
+            numbers = (1..=order.len() as i64).map(Value::from).collect();
+        }
+        let form = visit.form_call().await?;
+        gateway::in_transaction(async || {
+            for (position, id) in order.iter().enumerate() {
+                let current = stored.iter().find(|(known, _)| known == id).map(|(_, number)| routes::scalar(number)).unwrap_or_default();
+                if current != routes::scalar(&numbers[position]) {
+                    let number = crate::format::numeric(&numbers[position]).map_or(0, |number| number as i64);
+                    gateway::update(&form, &gateway::id_identifier(id), &Map::from_iter([(field.clone(), json!(number))])).await?;
+                }
+            }
+            Ok(())
+        })
+        .await?;
+        Ok(visit.back(None))
     })
     .await
 }
