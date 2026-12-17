@@ -50,6 +50,13 @@ impl ServiceProvider for NoerdServiceProvider {
                     route!(router, post, "noerd.apps.open", "/noerd/apps/{app}", crate::home::open);
                     route!(router, post, "noerd.shell.state", "/noerd/shell/state", crate::home::shell_state);
                     crate::screens::saved_filter_routes(router);
+                    router.middleware(crate::middleware::setup).group(|router| {
+                        route!(router, get, "noerd.setup", "/noerd/setup", crate::setup::user_pages::to_users);
+                        route!(router, get, "noerd.user.password", "/noerd/setup/users/{modelId}/password", crate::setup::user_pages::password_page);
+                        route!(router, put, "noerd.user.password.update", "/noerd/setup/users/{modelId}/password", crate::setup::user_pages::update_password);
+                        route!(router, get, "noerd.user.delete", "/noerd/setup/users/{modelId}/delete", crate::setup::user_pages::delete_page);
+                        route!(router, delete, "noerd.user.delete.destroy", "/noerd/setup/users/{modelId}/delete", crate::setup::user_pages::destroy);
+                    });
                     crate::screens::noerd("/noerd/setup/users", "noerd_user").name("noerd.users").register(router);
                     crate::screens::noerd("/noerd/setup/tenants", "noerd_tenant").name("noerd.tenants").except(&["create", "store", "destroy"]).register(router);
                     crate::screens::noerd("/noerd/setup/languages", "noerd_language").name("noerd.languages").register(router);

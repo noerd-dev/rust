@@ -4,6 +4,7 @@ pub mod collections;
 pub mod language_switch;
 pub mod languages;
 pub mod tenants;
+pub mod user_pages;
 pub mod users;
 
 /// Register the core resources.

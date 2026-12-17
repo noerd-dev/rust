@@ -287,25 +287,7 @@ impl Visit {
     fn refusal(&self, error: ResourceError) -> Response {
         let data = crate::frame::active(&self.request) || self.ctx.expects_data || self.request.wants_json();
         match error {
-            ResourceError::Validation(errors) => {
-                if data {
-                    let messages: Vec<&String> = errors.values().flatten().collect();
-                    let mut message = messages.first().map(|message| (*message).clone()).unwrap_or_default();
-                    if messages.len() > 1 {
-                        let more = messages.len() - 1;
-                        let text = if more == 1 { "(and :count more error)" } else { "(and :count more errors)" };
-                        message = format!("{message} {}", self.ctx.t_with(text, &[("count", more.to_string())]));
-                    }
-                    return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "message": message, "errors": errors }))).into_response();
-                }
-                let mut bag = ValidationErrors::new();
-                for (field, messages) in errors {
-                    for message in messages {
-                        bag.add(field.clone(), message);
-                    }
-                }
-                self.inertia.back_with_errors(bag).into_response()
-            }
+            ResourceError::Validation(errors) => crate::frame::invalid(&self.ctx, &self.inertia, data, errors),
             ResourceError::Refused(message) => self.refused(message, false, data),
             ResourceError::Conflict(message) => self.refused(message, true, data),
             ResourceError::NotFound => status_answer(&self.ctx, 404, "Not Found", data),
@@ -315,7 +297,7 @@ impl Visit {
     }
 }
 
-fn status_answer(ctx: &Ctx, status: u16, message: &str, data: bool) -> Response {
+pub(crate) fn status_answer(ctx: &Ctx, status: u16, message: &str, data: bool) -> Response {
     if data {
         let code = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         return (code, Json(json!({ "message": message }))).into_response();
@@ -355,7 +337,7 @@ async fn usable(ctx: &Ctx, tenant_id: i64, app: &str) -> laravel::Result<bool> {
 }
 
 /// PHP `SelectedApp::staysOn()`.
-async fn stays_on(ctx: &Ctx, tenant_id: i64) -> laravel::Result<bool> {
+pub(crate) async fn stays_on(ctx: &Ctx, tenant_id: i64) -> laravel::Result<bool> {
     let Some(selected) = ctx.selected_app() else {
         return Ok(false);
     };

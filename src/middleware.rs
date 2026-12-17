@@ -214,3 +214,31 @@ mod query_tests {
         assert_eq!(normalize_query_string("cf[]=x&cf[]=y"), "cf%5B0%5D=x&cf%5B1%5D=y");
     }
 }
+
+/// The setup area (PHP `SetupMiddleware`): a tenant selected, an administrator, and the setup app unless the page
+/// stays in the app the person works in.
+#[middleware]
+pub async fn setup(request: Request, next: Next) -> laravel::Result<Response> {
+    let ctx = Ctx::from(&request).await?;
+    if ctx.user.is_none() {
+        return Ok(Redirect::to(&crate::routes::url_with("noerd.login", &[]).unwrap_or_default()).into_response());
+    }
+    if ctx.tenant_id().is_none() {
+        let Some(first) = ctx.accessible_tenant_ids().await?.first().copied() else {
+            return Ok(Redirect::to(&crate::routes::url_with("noerd.no-tenant", &[]).unwrap_or_default()).into_response());
+        };
+        ctx.select_tenant(Some(first)).await?;
+    }
+    let ctx = Ctx::from(&request).await?;
+    if !ctx.is_admin().await? {
+        return Ok(crate::errors::page(StatusCode::FORBIDDEN));
+    }
+    let stays = match ctx.tenant_id() {
+        Some(tenant_id) => crate::screens::stays_on(&ctx, tenant_id).await?,
+        None => false,
+    };
+    if !stays {
+        ctx.select_app(Some(crate::tenancy::SETUP_APP));
+    }
+    Ok(next.run(request).await)
+}

@@ -53,3 +53,45 @@ fn relative(root: &str, url: &str) -> String {
     }
     url.strip_prefix(&format!("{root}/")).map_or_else(|| url.to_owned(), |path| format!("/{path}"))
 }
+
+/// Answer a failed validation (PHP `ValidationException`): data `{message, errors}` with 422 when $data, else back
+/// to the page with the errors.
+pub fn invalid(ctx: &crate::ctx::Ctx, inertia: &Inertia, data: bool, errors: indexmap::IndexMap<String, Vec<String>>) -> Response {
+    if data {
+        let messages: Vec<&String> = errors.values().flatten().collect();
+        let mut message = messages.first().map(|message| (*message).clone()).unwrap_or_default();
+        if messages.len() > 1 {
+            let more = messages.len() - 1;
+            let text = if more == 1 { "(and :count more error)" } else { "(and :count more errors)" };
+            message = format!("{message} {}", ctx.t_with(text, &[("count", more.to_string())]));
+        }
+        return (laravel::http::StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "message": message, "errors": errors }))).into_response();
+    }
+    let mut bag = laravel::inertia::ValidationErrors::new();
+    for (field, messages) in errors {
+        for message in messages {
+            bag.add(field.clone(), message);
+        }
+    }
+    inertia.back_with_errors(bag).into_response()
+}
+
+/// Finish a page of the setup (PHP `SetupController::done()`): a frame or JSON client gets
+/// `{flash, redirect, close}`, a visit the flash and the redirect (else back).
+pub fn done(inertia: &Inertia, request: &Request, message: Option<String>, redirect: Option<String>, close: bool) -> Response {
+    if active(request) || request.wants_json() {
+        return Json(json!({
+            "flash": message.as_ref().map(|message| json!({ "message": message })),
+            "redirect": redirect,
+            "close": close,
+        }))
+        .into_response();
+    }
+    if let Some(message) = message {
+        inertia.flash("message", Value::String(message));
+    }
+    match redirect {
+        Some(target) => Redirect::to(&target).into_response(),
+        None => Redirect::back().into_response(),
+    }
+}
