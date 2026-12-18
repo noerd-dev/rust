@@ -1,4 +1,4 @@
-//! noerd for Laravel for Rust: the server half of `@noerd/vue`.
+//! noerd for Laravel for Rust: the server half of `@noerd/react`.
 //!
 //! Every route renders a real Inertia page (`noerd/Apps`,
 //! `customer/CustomersList`, …) with presented props, as `noerd/php` does:

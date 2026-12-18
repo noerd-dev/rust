@@ -6,6 +6,11 @@ channels:
   #- api
   #- mcp
 actions:
+  - label: Set Password
+    icon: key-round
+    route: noerd.user.password
+    arguments:
+      modelId: $modelId
   - label: Delete Account
     icon: trash
     route: noerd.user.delete
@@ -14,11 +19,6 @@ actions:
 tabs:
   - number: 1
     label: General
-  - label: Password
-    route: noerd.user.password
-    arguments:
-      modelId: $modelId
-    requiresId: true
 fields:
   - field: email
     label: Email

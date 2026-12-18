@@ -6,8 +6,10 @@ channels:
   - mcp
 fields:
   - field: code
-    label: Code
-    type: text
+    label: Language
+    type: select
+    options:
+      picklist: adminLanguages
     span: 3
     required: true
   - field: name

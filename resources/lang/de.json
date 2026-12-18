@@ -1,5 +1,6 @@
 {
     ":from-:to of :total": ":from-:to von :total",
+    "No translation is installed for this language.": "Für diese Sprache ist keine Übersetzung installiert.",
     "A language with this code already exists.": "Eine Sprache mit diesem Code existiert bereits.",
     "A new verification link has been sent to your email address.": "Ein neuer Bestätigungslink wurde an Ihre E-Mail-Adresse versendet.",
     "A reset link will be sent if the account exists.": "Ein Link zum Zurücksetzen wird gesendet, sofern das Konto existiert.",
@@ -427,5 +428,12 @@
     "Done.": "Erledigt.",
     "You cannot remove your own access.": "Der eigene Zugang kann nicht entfernt werden.",
     "This account has no access to the selected tenant.": "Dieses Konto hat keinen Zugang zum ausgewählten Mandanten.",
-    "Values": "Werte"
+    "Values": "Werte",
+    "The page could not be loaded.": "Die Seite konnte nicht geladen werden.",
+    "The entry could not be saved.": "Der Eintrag konnte nicht gespeichert werden.",
+    "Discard the changes?": "Änderungen verwerfen?",
+    "The entry was saved, but it could not be loaded again. Save again to load it.": "Der Eintrag wurde gespeichert, konnte aber nicht neu geladen werden. Erneut speichern, um ihn zu laden.",
+    "Please enter a valid amount.": "Bitte einen gültigen Betrag eingeben.",
+    "Please enter a valid number.": "Bitte eine gültige Zahl eingeben.",
+    "A file is still being uploaded.": "Eine Datei wird noch hochgeladen."
 }

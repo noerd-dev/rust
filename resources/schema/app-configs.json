@@ -2098,54 +2098,6 @@
             },
             "additionalProperties": false
         },
-        "dashboard-widgets": {
-            "type": "object",
-            "description": "The widgets of the overview.",
-            "properties": {
-                "widgets": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "description": "One widget.",
-                        "properties": {
-                            "element": {
-                                "type": "string",
-                                "description": "The registered widget."
-                            },
-                            "app": {
-                                "type": "string",
-                                "description": "One app."
-                            },
-                            "apps": {
-                                "type": "array",
-                                "items": {
-                                    "type": "string"
-                                },
-                                "description": "Who may use the file: the people who may use one of these tenant apps."
-                            },
-                            "policy": {
-                                "type": "string",
-                                "description": "Gate ability needed to see it."
-                            },
-                            "width": {
-                                "type": "integer",
-                                "description": "Columns."
-                            },
-                            "height": {
-                                "type": "integer",
-                                "description": "Rows."
-                            }
-                        },
-                        "required": [
-                            "element"
-                        ],
-                        "additionalProperties": false
-                    },
-                    "description": "The widgets, in their order."
-                }
-            },
-            "additionalProperties": false
-        },
         "collection": {
             "type": "object",
             "description": "A setup collection.",

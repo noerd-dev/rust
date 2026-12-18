@@ -1,7 +1,7 @@
 //! The field themes of a detail form (`default`, `compact`, `numbered`, …):
 //! their `theme.yml` and the elements each ships.
 //!
-//! The themes belong to the Vue frontend (`@noerd/vue`, `fields/themes`).
+//! The themes belong to the frontend (`@noerd/react`, `fields/themes`).
 //! `resources/themes.json` is a copy of the manifest that package ships
 //! (`fields/themes/themes.json`), so the crate builds without `node_modules`;
 //! copy it again when the host moves to another version of the package.
@@ -46,7 +46,7 @@ pub struct Theme {
 }
 
 static REGISTRY: LazyLock<HashMap<&'static str, Theme>> = LazyLock::new(|| {
-    let manifest: HashMap<String, ManifestTheme> = serde_json::from_str(MANIFEST).expect("resources/themes.json is the themes manifest of @noerd/vue");
+    let manifest: HashMap<String, ManifestTheme> = serde_json::from_str(MANIFEST).expect("resources/themes.json is the themes manifest of @noerd/react");
 
     manifest
         .into_iter()
@@ -143,13 +143,13 @@ mod tests {
         assert_eq!(resolve_element("no-such-element", "compact"), None);
     }
 
-    /// The manifest of the installed `@noerd/vue`, looked up from $start upwards.
+    /// The manifest of the installed `@noerd/react`, looked up from $start upwards.
     fn installed_manifest(start: &Path) -> Option<PathBuf> {
-        start.ancestors().map(|folder| folder.join("node_modules/@noerd/vue/fields/themes/themes.json")).find(|path| path.is_file())
+        start.ancestors().map(|folder| folder.join("node_modules/@noerd/react/fields/themes/themes.json")).find(|path| path.is_file())
     }
 
     /// `resources/themes.json` is a copy: it has to be the manifest of the
-    /// `@noerd/vue` the host installed. Without an installed package (the crate
+    /// `@noerd/react` the host installed. Without an installed package (the crate
     /// alone, a Rust-only CI job) there is nothing to compare with.
     #[test]
     fn the_manifest_is_the_one_of_the_installed_frontend() {
@@ -159,7 +159,7 @@ mod tests {
             .or_else(|| installed_manifest(Path::new(env!("CARGO_MANIFEST_DIR"))));
 
         let Some(installed) = installed else {
-            eprintln!("@noerd/vue is not installed: resources/themes.json was not compared");
+            eprintln!("@noerd/react is not installed: resources/themes.json was not compared");
             return;
         };
 

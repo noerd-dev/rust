@@ -1,6 +1,6 @@
 # noerd for Rust
 
-noerd for [Laravel for Rust](https://crates.io/crates/laravel-rust): the screen runtime, tenants, and the YAML-driven lists and details behind the noerd Vue frontend (`@noerd/vue`).
+noerd for [Laravel for Rust](https://crates.io/crates/laravel-rust): the screen runtime, tenants, and the YAML-driven lists and details behind the noerd frontend (`@noerd/react`).
 
 ## Installation
 
