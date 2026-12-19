@@ -196,6 +196,8 @@ pub async fn present(
     stored: Option<&Record>,
 ) -> Result<Value, ResourceError> {
     let mut layout = layout_yaml;
+    // The YAML selects among the declared fields, it never unlocks one.
+    layout["fields"] = Value::Array(layout::filter_fields(fields_of(&layout), &|field| layout::field_name(field).is_none_or(|name| call.declares(name))));
     if read_only {
         layout["theme"] = json!(DISPLAY_THEME);
     }

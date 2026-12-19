@@ -62,6 +62,26 @@ pub fn map_fields(fields: &[Value], mapper: &mut dyn FnMut(Value) -> Value) -> V
         .collect()
 }
 
+/// $fields without the leaves $keeps refuses; a block that loses its last field goes with them (PHP `LayoutFields::filter()`).
+pub fn filter_fields(fields: &[Value], keeps: &dyn Fn(&Value) -> bool) -> Vec<Value> {
+    let mut kept = Vec::new();
+    for field in fields {
+        if field.get("type").and_then(Value::as_str) == Some("block") {
+            let children = array(field.get("fields"));
+            let remaining = filter_fields(children, keeps);
+            if remaining.is_empty() && !children.is_empty() {
+                continue;
+            }
+            let mut block = field.clone();
+            block["fields"] = Value::Array(remaining);
+            kept.push(block);
+        } else if !field.is_object() || keeps(field) {
+            kept.push(field.clone());
+        }
+    }
+    kept
+}
+
 /// PHP `LayoutFields::isSafeName()`.
 pub fn is_safe_name(name: &str) -> bool {
     !name.is_empty() && name.chars().all(|character| character.is_alphanumeric() || matches!(character, '_' | '.' | ' ' | '/' | '-'))
