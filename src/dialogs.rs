@@ -13,7 +13,7 @@ use crate::models::NoerdUser;
 use crate::presenters::{detail, list};
 use crate::resources::call::{Call, ResourceContext, SCREEN};
 use crate::resources::layout::{self, ResourceLayout};
-use crate::resources::{self, Field, Record, ResourceAction, ResourceError, Result, Step, StepAnswer, gateway};
+use crate::resources::{self, DialogCall, Field, Record, ResourceAction, ResourceError, Result, Step, StepAnswer, gateway};
 use crate::routes;
 use crate::screens::{self, BULK_LIMIT, DELETE_SELECTED};
 
@@ -137,6 +137,27 @@ pub fn answer_text(ctx: &Ctx, answers: &[StepAnswer]) -> Option<String> {
     replacements.extend(counts.iter().filter(|(name, _)| name != "count").map(|(name, value)| (name.as_str(), value.to_string())));
     let chosen = if text.contains('|') { choose(&ctx.t(&text), count, &ctx.locale) } else { text };
     Some(crate::i18n::replace(&chosen, &replacements))
+}
+
+/// What a machine client reads of an answer (PHP `Answer::toArray()`): empty for a silent step.
+pub async fn to_array(ctx: &Ctx, answer: &StepAnswer, context: ResourceContext) -> laravel::Result<Map<String, Value>> {
+    let mut answered = answer.data.clone();
+    answered.extend(answer.counts.iter().map(|(name, count)| (name.clone(), json!(count))));
+    if let Some(message) = answer_text(ctx, std::slice::from_ref(answer)) {
+        answered.insert("message".into(), json!(message));
+    }
+    if !answer.lines.is_empty() {
+        answered.insert("lines".into(), json!(answer.lines));
+    }
+    if let Some(url) = &answer.url {
+        answered.insert("url".into(), json!(url));
+    }
+    if let Some(next) = &answer.then
+        && follows(next, context).await?
+    {
+        answered.insert("then".into(), json!({ "resource": next.resource, "dialog": next.dialog, "id": next.id, "arguments": next.arguments }));
+    }
+    Ok(answered)
 }
 
 /// What a screen shows once, `None` while a message is enough (PHP `Answer::presented()`).
@@ -352,18 +373,22 @@ pub async fn act(call: &Call, action: &ResourceAction, id: Option<&str>, data: &
     run(call, action, record.as_ref(), &starts, data, auth, request).await
 }
 
-/// The address of the dialog that follows while the person may run it (PHP `ResourceGateway::followUp()` +
-/// `DialogPage::thenUrl()`).
+/// Whether the person may run the dialog that follows, on the channel of $context (PHP `ResourceGateway::followUp()`).
+async fn follows(next: &DialogCall, context: ResourceContext) -> laravel::Result<bool> {
+    if !resources::has(&next.resource) {
+        return Ok(false);
+    }
+    let call = Call::of(&next.resource, context).await?;
+    let Some(offered) = call.actions().into_iter().rfind(|action| action.name == next.dialog) else {
+        return Ok(false);
+    };
+    Ok(offered.opens_dialog() && offered.needs_record == next.id.is_some() && permits(&call, &offered).await?)
+}
+
+/// The address of the dialog that follows (PHP `DialogPage::thenUrl()`).
 async fn then_url(ctx: &Ctx, answer: &StepAnswer) -> laravel::Result<Option<(String, String)>> {
     let Some(next) = &answer.then else { return Ok(None) };
-    if !resources::has(&next.resource) {
-        return Ok(None);
-    }
-    let call = Call::of(&next.resource, ResourceContext::screen(ctx)).await?;
-    let Some(offered) = call.actions().into_iter().rfind(|action| action.name == next.dialog) else {
-        return Ok(None);
-    };
-    if !offered.opens_dialog() || offered.needs_record != next.id.is_some() || !permits(&call, &offered).await? {
+    if !follows(next, ResourceContext::screen(ctx)).await? {
         return Ok(None);
     }
     let Some(base) = crate::custom_pages::resource_base(&next.resource) else {
@@ -435,6 +460,19 @@ impl Visit {
         let mut arguments = self.ctx.query.clone();
         arguments.remove("ids");
         arguments
+    }
+
+    /// Where a dialog opened as a browser page goes once it is done: the form of its record, else the list (PHP
+    /// `DialogController::leaveUrl()`).
+    fn leave_url(&self) -> Option<String> {
+        let route = self.ctx.route.as_deref()?;
+        let route = route.strip_suffix(".store").unwrap_or(route);
+        let base = route.strip_suffix(".type-dialog").or_else(|| route.strip_suffix(".dialog")).unwrap_or(route);
+        let of_record = self.model_id.as_ref().and_then(|id| {
+            let arguments = Map::from_iter([("modelId".to_owned(), json!(id))]);
+            ["edit", "show"].iter().map(|page| format!("{base}.{page}")).filter(|name| routes::has(name)).find_map(|name| crate::link::url(&name, &arguments))
+        });
+        of_record.or_else(|| crate::link::url(&format!("{base}.index"), &Map::new()))
     }
 
     fn refusal(&self, inertia: &Inertia, error: ResourceError) -> Response {
@@ -568,6 +606,7 @@ async fn page(visit: &Visit) -> Result<Response> {
 
     let mut props = Props::new();
     props.insert("answer", answer.filter(Value::is_object).unwrap_or(Value::Null));
+    props.insert("leave", json!(visit.leave_url()));
     props.insert("previous", previous.unwrap_or(Value::Null));
     props.insert("detail", detail);
     Ok(inertia::render(PAGE, props).into_response())
@@ -657,7 +696,9 @@ async fn save(visit: &Visit, inertia: &Inertia, auth: &Auth<NoerdUser>, input: &
         return Ok(go_on(data_answer, &visit.uri()));
     }
     let message = answer_text(ctx, &answers).unwrap_or_else(|| ctx.t("Done."));
-    Ok(crate::frame::done(inertia, &visit.request, Some(message), follow_url(ctx, &answers), true))
+    // A modal closes on its own; a dialog opened as a browser page leaves it, or it would stay on the filled form.
+    let target = follow_url(ctx, &answers).or_else(|| if data_answer { None } else { visit.leave_url() });
+    Ok(crate::frame::done(inertia, &visit.request, Some(message), target, true))
 }
 
 fn go_on(data: bool, url: &str) -> Response {

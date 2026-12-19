@@ -89,7 +89,9 @@ pub async fn password_page(request: Request) -> laravel::Result<Response> {
         Err(response) => return Ok(response),
     };
     let mut props = Props::new();
-    props.insert("user", person(&user));
+    let mut account = person(&user);
+    account["loginLabel"] = json!(ctx.t(if crate::config::username_login() { "Username" } else { "Email" }));
+    props.insert("user", account);
     // Only a suggestion: nothing is stored until they save.
     props.insert("suggestion", inertia::optional(|| async { laravel::str::password(16) }));
     props.insert("urls", json!({ "save": crate::routes::url_with("noerd.user.password.update", &[("modelId", json!(user.id))]) }));

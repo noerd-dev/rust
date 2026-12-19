@@ -365,6 +365,7 @@ pub async fn present(ctx: &Ctx, resource: Arc<dyn Resource>, query: &Map<String,
         })
         .collect();
 
+    let title_column = if state.select { crate::list_filter::title_column(call)? } else { None };
     let presented_rows: Vec<Value> = rows
         .iter()
         .enumerate()
@@ -379,6 +380,7 @@ pub async fn present(ctx: &Ctx, resource: Arc<dyn Resource>, query: &Map<String,
                 "id": id,
                 "link": link,
                 "values": if state.select { row_value.clone() } else { Value::Null },
+                "title": if state.select { json!(picked_title(&formatting, &row_value, title_column.as_ref())) } else { Value::Null },
                 "group": group.as_ref().map_or(Value::Null, |group| json!(ListGroup::key(data_get(&row_value, &group.field)))),
                 "updateUrl": if edits.is_empty() || id.is_empty() { Value::Null } else { update_url(route, &id, scope) },
                 "cells": state.columns.iter().map(|column| {
@@ -452,7 +454,31 @@ pub async fn present(ctx: &Ctx, resource: Arc<dyn Resource>, query: &Map<String,
         "summary": summary,
         "header": header,
         "grid": Value::Null,
+        "poll": poll_seconds(state.config.get("poll")),
     }))
+}
+
+/// The seconds of `poll:`, at least 5; `None` while the YAML names none.
+pub fn poll_seconds(poll: Option<&Value>) -> Option<i64> {
+    poll.and_then(Value::as_i64).filter(|seconds| *seconds > 0).map(|seconds| seconds.max(5))
+}
+
+/// How a picker calls the picked $row: its title column, else its name or title (PHP `ListPresenter::pickedTitle()`).
+fn picked_title(formatting: &Formatting, row: &Value, title_column: Option<&Map<String, Value>>) -> Option<String> {
+    let plain = |field: &str| Map::from_iter([("field".to_owned(), json!(field))]);
+    title_column
+        .filter(|column| column.get("field").is_some_and(Value::is_string))
+        .cloned()
+        .into_iter()
+        .chain([plain("name"), plain("title")])
+        .find_map(|mut column| {
+            let value = data_get(row, column.get("field").and_then(Value::as_str).unwrap_or_default()).cloned().unwrap_or(Value::Null);
+            if value.is_object() {
+                column.insert("translatable".into(), json!(true));
+            }
+            let title = cells::format(&value, &column, formatting, &no_titles);
+            Some(title.trim().to_owned()).filter(|title| !title.is_empty())
+        })
 }
 
 /// The form fields the person may change from the list, by name; `None` without the permission or the form (PHP

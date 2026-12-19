@@ -224,7 +224,8 @@ impl Field {
             "date" => vec!["date_format:Y-m-d".to_owned()],
             "datetime" => vec!["date".to_owned()],
             "enum" => vec![format!("in:{}", self.values.join(","))],
-            "object" | "map" | "list" => vec!["array".to_owned()],
+            "object" | "map" => vec!["array".to_owned()],
+            "list" => vec!["list".to_owned()],
             _ => Vec::new(),
         }
     }

@@ -21,7 +21,11 @@ pub async fn shared_props(request: &Request) -> laravel::Result<Props> {
     let ctx = Ctx::from(request).await?;
     let locale = ctx.locale.clone();
 
-    props.insert("app", application(&ctx.locale, ctx.mac));
+    let currency = match (&ctx.user, ctx.tenant_id()) {
+        (Some(_), Some(_)) => crate::presenters::currency_config(&ctx).await?,
+        _ => Value::Null,
+    };
+    props.insert("app", application(&ctx.locale, ctx.mac, currency));
     props.insert("auth", json!({ "user": user(&ctx).await? }));
     props.insert("tenant", tenant(&ctx).await?);
     let shell_ctx = ctx.clone();
@@ -40,7 +44,7 @@ pub fn anonymous(mac: bool) -> Props {
     let locale = std::env::var("APP_LOCALE").unwrap_or_else(|_| "en".to_owned());
     let mut props = Props::new();
 
-    props.insert("app", application(&locale, mac));
+    props.insert("app", application(&locale, mac, Value::Null));
     props.insert("auth", json!({ "user": null }));
     props.insert("tenant", Value::Null);
     props.insert("shell", Value::Null);
@@ -50,7 +54,7 @@ pub fn anonymous(mac: bool) -> Props {
     props
 }
 
-fn application(locale: &str, mac: bool) -> Value {
+fn application(locale: &str, mac: bool, currency: Value) -> Value {
     let shortcut = |key: &str| crate::config::shortcut_badge(crate::config::shortcut(key), mac);
 
     json!({
@@ -69,6 +73,8 @@ fn application(locale: &str, mac: bool) -> Value {
             "delete": shortcut("delete"),
         },
         "modal": { "position": std::env::var("NOERD_MODAL_POSITION").unwrap_or_else(|_| "center".to_owned()) },
+        "theme": crate::theme::installed().to_frontend(),
+        "currency": currency,
     })
 }
 

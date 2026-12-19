@@ -274,6 +274,7 @@ pub async fn present(
             "description": text_of(layout.get("description")).map(|description| t(&description)),
             "actions": actions,
             "tools": Value::Array(Vec::new()),
+            "poll": crate::presenters::list::poll_seconds(layout.get("poll")),
         },
         "form": {
             "tabs": tabs(ctx, &layout, id.as_deref(), &record),

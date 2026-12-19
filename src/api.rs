@@ -21,6 +21,11 @@ fn message(status: StatusCode, message: impl Into<String>) -> Response {
     (status, Json(json!({ "message": message.into() }))).into_response()
 }
 
+/// A refusal of the domain, or a record changed meanwhile (PHP `Refusal`).
+fn refused(status: StatusCode, message: String, conflict: bool) -> Response {
+    (status, Json(json!({ "message": message, "conflict": conflict }))).into_response()
+}
+
 /// PHP `MembershipTokens::find()`: the person and tenant of a membership whose token hash matches.
 async fn membership(token: &str) -> laravel::Result<Option<(NoerdUser, i64)>> {
     if !token.starts_with(PREFIX) {
@@ -86,9 +91,9 @@ where
         Ok(match work(&call, &ctx, &request).await {
             Ok(response) => response,
             Err(ResourceError::Validation(errors)) => invalid(&ctx, errors),
-            Err(ResourceError::Refused(reason)) => message(StatusCode::UNPROCESSABLE_ENTITY, reason),
+            Err(ResourceError::Refused(reason)) => refused(StatusCode::UNPROCESSABLE_ENTITY, reason, false),
             Err(ResourceError::Unknown(reason)) => message(StatusCode::NOT_FOUND, reason),
-            Err(ResourceError::Conflict(reason)) => message(StatusCode::CONFLICT, reason),
+            Err(ResourceError::Conflict(reason)) => refused(StatusCode::CONFLICT, reason, true),
             Err(ResourceError::Forbidden(_)) => message(StatusCode::FORBIDDEN, ctx.t("This action is unauthorized.")),
             Err(ResourceError::NotFound) => message(StatusCode::NOT_FOUND, ctx.t_with("The :record does not exist.", &[("record", ctx.t(&label))])),
             Err(ResourceError::Other(error)) => return Err(error),
@@ -257,7 +262,7 @@ pub async fn schema(request: Request) -> laravel::Result<Response> {
                 "needs_record": action.needs_record,
                 "kind": if action.opens_dialog() { "dialog" } else { "direct" },
                 "confirm": action.confirm.map(|confirm| ctx.t(confirm)),
-                "fields": [],
+                "fields": action.dialog.map_or_else(Vec::new, |dialog| crate::dialogs::fields_of(&crate::dialogs::config(dialog, API), false).iter().map(resources::field::Field::describe).collect::<Vec<_>>()),
             }));
         }
         let list = call.list(None)?;
@@ -362,8 +367,8 @@ pub async fn preview(request: Request) -> laravel::Result<Response> {
     .await
 }
 
-/// `POST /api/resources/{plural}[/{id}]/{actions|dialogs}/{name}` (PHP `ResourceApiController::act()`): a dialog
-/// this port runs on no machine channel yet answers as unknown.
+/// `POST /api/resources/{plural}[/{id}]/{actions|dialogs}/{name}` (PHP `ResourceApiController::act()`): the body is
+/// the input of a dialog.
 pub async fn act(auth: laravel::auth::Auth<crate::models::NoerdUser>, request: Request) -> laravel::Result<Response> {
     run(request, async |call: &Call, ctx: &Ctx, request: &Request| {
         let dialog = request.route("dialog").is_some();
@@ -374,36 +379,16 @@ pub async fn act(auth: laravel::auth::Auth<crate::models::NoerdUser>, request: R
         if action.opens_dialog() != dialog {
             return Ok(crate::errors::abort(request, StatusCode::NOT_FOUND));
         }
-        if action.opens_dialog() {
-            return Err(ResourceError::Unknown(format!("The resource [{}] has no action [{name}].", call.key())));
+        let id = request.route("id");
+        let input = if dialog { self::input(request) } else { Map::new() };
+        let answer = crate::dialogs::act(call, &action, id, &input, &auth, request).await?;
+        let answered = crate::dialogs::to_array(ctx, &answer, ResourceContext::api(ctx)).await?;
+        if answered.is_empty() && action.needs_record && let Some(id) = id {
+            // A silent step answers the record it ran on.
+            let fresh = gateway::find(call, &gateway::id_identifier(id)).await?;
+            return Ok(Json(json!({ "data": written(call, &fresh).await? })).into_response());
         }
-        if !call.reaches(None).await? || !call.permitted_for(action.permission).await? {
-            return Err(ResourceError::Forbidden(ctx.t("This action is unauthorized.")));
-        }
-        let record = match (action.needs_record, request.route("id")) {
-            (true, Some(id)) => Some(gateway::find(call, &gateway::id_identifier(id)).await?),
-            (true, None) => return Err(ResourceError::NotFound),
-            (false, _) => None,
-        };
-        let input = Map::new();
-        let step = resources::Step { auth: &auth, request, input: &input };
-        let answer = call.resource.run_action(call, &name, record.as_ref(), &step).await?;
-        let data = match (&answer.message, &answer.url, &record) {
-            (None, None, Some(record)) => {
-                let fresh = gateway::find(call, &gateway::id_identifier(&crate::routes::scalar(record.get("id").unwrap_or(&Value::Null)))).await.unwrap_or_else(|_| record.clone());
-                written(call, &fresh).await?
-            }
-            _ => {
-                let mut answered = Map::new();
-                if let Some(message) = answer.message {
-                    answered.insert("message".into(), json!(message));
-                }
-                if let Some(url) = answer.url {
-                    answered.insert("url".into(), json!(url));
-                }
-                if answered.is_empty() { json!([]) } else { Value::Object(answered) }
-            }
-        };
+        let data = if answered.is_empty() { json!([]) } else { Value::Object(answered) };
         Ok(Json(json!({ "data": data })).into_response())
     })
     .await

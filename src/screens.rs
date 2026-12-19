@@ -641,7 +641,14 @@ async fn changed(inertia: Inertia, request: Request) -> laravel::Result<Response
         let mut values = visit.form_input(&call);
         values.extend(visit.detail_scope(&call));
         let filled = gateway::preview(&call, values, &field, record.as_ref()).await?;
-        Ok(Json(json!({ "values": filled })).into_response())
+        let layout = call.context.layout.clone().unwrap_or_else(|| call.detail_config());
+        let fields = layout.get("fields").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        let relations = crate::relation_fields::named(&visit.ctx, fields, &filled).await?;
+        let mut answer = json!({ "values": filled });
+        if !relations.is_empty() {
+            answer["relations"] = Value::Object(relations);
+        }
+        Ok(Json(answer).into_response())
     })
     .await
 }

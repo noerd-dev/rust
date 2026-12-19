@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::ctx::Ctx;
 use crate::field_types::{self, FieldType};
 use crate::link::{self, data_get};
+use crate::resources::layout;
 use crate::resources::{self, Call, ResourceContext};
 
 pub const ELEMENT: &str = "noerd::relation-field";
@@ -116,7 +117,8 @@ impl RelationField {
             }
         }
         let name = field.get("field").and_then(Value::as_str).unwrap_or_default();
-        let (title, related) = self.resolve(ctx, data_get(&source, name)).await?;
+        let value = data_get(&source, name);
+        let (title, related) = self.resolve(ctx, value).await?;
         let detail = self.detail_route.as_deref().and_then(|route| {
             let mut arguments = Map::new();
             arguments.insert("modelId".into(), json!(0));
@@ -134,6 +136,8 @@ impl RelationField {
             _ => None,
         };
         Ok(json!({
+            // The title belongs to this record only: the form may hold another id meanwhile.
+            "id": value.filter(|value| matches!(value, Value::Number(_) | Value::String(_))).cloned().unwrap_or(Value::Null),
             "title": title,
             "record": related,
             "recordFields": self.record_fields,
@@ -181,6 +185,29 @@ pub fn register(name: &str, definition: RelationField) {
 
 pub fn get(name: &str) -> Option<Arc<RelationField>> {
     REGISTRY.read().expect("relation fields").get(name).cloned()
+}
+
+/// How the records behind the filled-in $values are called, by field, so a form shows them (PHP
+/// `RelationFieldRegistryService::named()`).
+pub async fn named(ctx: &Ctx, fields: &[Value], values: &Map<String, Value>) -> laravel::Result<Map<String, Value>> {
+    let source = Value::Object(values.clone());
+    let mut filled = Vec::new();
+    layout::walk(fields, &mut |field| {
+        let definition = field.get("type").and_then(Value::as_str).and_then(get);
+        if let (Some(name), Some(definition)) = (layout::field_name(field), definition)
+            && let Some(id @ (Value::Number(_) | Value::String(_))) = data_get(&source, name)
+            && id.as_str() != Some("")
+        {
+            filled.push((name.to_owned(), definition, id.clone()));
+        }
+    });
+
+    let mut relations = Map::new();
+    for (name, definition, id) in filled {
+        let (title, record) = definition.resolve(ctx, Some(&id)).await?;
+        relations.insert(name, json!({ "id": id, "title": title, "record": record }));
+    }
+    Ok(relations)
 }
 
 #[cfg(test)]
