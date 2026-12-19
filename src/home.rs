@@ -31,9 +31,8 @@ pub async fn apps(request: Request) -> laravel::Result<Response> {
 
     ctx.select_app(Some(HOME_APP));
     let apps = crate::shell::apps(&ctx).await?;
-    let widgets = crate::dashboard_widgets::present(&ctx).await?;
 
-    Ok(inertia::render("noerd/Apps", json!({ "apps": apps, "widgets": widgets })).into_response())
+    Ok(inertia::render("noerd/Apps", json!({ "apps": apps })).into_response())
 }
 
 pub async fn open(request: Request) -> laravel::Result<Response> {

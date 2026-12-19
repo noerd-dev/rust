@@ -5,22 +5,25 @@ use std::sync::LazyLock;
 use indexmap::IndexMap;
 use laravel::db::{self, col, values};
 use regex::Regex;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
+use crate::admin_languages;
 use crate::resources::call::Call;
+use crate::resources::layout;
 use crate::resources::model::{Cast, ModelSpec};
 use crate::resources::{BoxFuture, Record, Resource, ResourceError, Result, gateway};
 
 const TABLE: &str = "noerd_languages";
 
 /// PHP `NoerdLanguage::CODE_PATTERN`.
-static CODE_PATTERN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,4})?$").expect("code pattern"));
+pub(crate) static CODE_PATTERN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,4})?$").expect("code pattern"));
 
 pub struct NoerdLanguageResource;
 
 impl NoerdLanguageResource {
-    /// PHP `assertCode()`: a language tag, unique in the tenant.
-    async fn assert_code(call: &Call, data: &Record, ignore: Option<i64>) -> Result<()> {
+    /// PHP `assertCode()`: a language tag, unique in the tenant, with an installed translation unless the $stored
+    /// language has it already.
+    async fn assert_code(call: &Call, data: &Record, stored: Option<&Record>) -> Result<()> {
         let Some(code) = data.get("code") else {
             return Ok(());
         };
@@ -28,12 +31,16 @@ impl NoerdLanguageResource {
         if !CODE_PATTERN.is_match(&code) {
             return Err(invalid(call.ctx().t("The code must be a language code such as \"de\" or \"en-GB\".")));
         }
-        let mut taken = db::table(TABLE).filter(col("tenant_id").eq(call.tenant_id()) & col("code").eq(code));
-        if let Some(id) = ignore {
+        let mut taken = db::table(TABLE).filter(col("tenant_id").eq(call.tenant_id()) & col("code").eq(code.clone()));
+        if let Some(id) = stored.and_then(|record| record.get("id")).and_then(Value::as_i64) {
             taken = taken.filter(col("id").ne(id));
         }
         if taken.exists().await? {
             return Err(invalid(call.ctx().t("A language with this code already exists.")));
+        }
+        let kept = stored.and_then(|record| record.get("code")).and_then(Value::as_str) == Some(code.as_str());
+        if !kept && !admin_languages::available().iter().any(|(known, _)| *known == code) {
+            return Err(invalid(call.ctx().t("No translation is installed for this language.")));
         }
         Ok(())
     }
@@ -121,6 +128,45 @@ impl Resource for NoerdLanguageResource {
         })
     }
 
+    fn reactions(&self) -> Vec<&'static str> {
+        vec!["code"]
+    }
+
+    /// The name follows the chosen language until somebody writes one of their own.
+    fn react<'a>(&'a self, _call: &'a Call, _field: &'a str, mut values: Record, _record: Option<&'a Record>) -> BoxFuture<'a, Result<Record>> {
+        Box::pin(async move {
+            let name = values.get("name").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+            let languages = admin_languages::available();
+            if name.is_empty() || languages.iter().any(|(_, known)| *known == name) {
+                let code = values.get("code").and_then(Value::as_str).unwrap_or_default();
+                let chosen = languages.iter().find(|(known, _)| known == code).map_or(name, |(_, name)| name.clone());
+                values.insert("name".into(), json!(chosen));
+            }
+            Ok(values)
+        })
+    }
+
+    /// A new language is one the tenant does not have yet.
+    fn detail_layout<'a>(&'a self, call: &'a Call, mut layout: Value, _query: &'a Map<String, Value>, model_id: Option<&'a str>) -> BoxFuture<'a, Result<Value>> {
+        Box::pin(async move {
+            if model_id.is_some() {
+                return Ok(layout);
+            }
+            let held: Vec<String> = db::table(TABLE).filter(col("tenant_id").eq(call.tenant_id())).pluck("code").await?;
+            let mut languages = admin_languages::available();
+            languages.retain(|(code, _)| !held.contains(code));
+            let options = admin_languages::rows(&languages);
+            let fields = layout::map_fields(layout.get("fields").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(), &mut |mut field| {
+                if layout::picklist(&field) == Some(admin_languages::PICKLIST) {
+                    field["options"] = json!(options);
+                }
+                field
+            });
+            layout["fields"] = Value::Array(fields);
+            Ok(layout)
+        })
+    }
+
     fn perform_create<'a>(&'a self, call: &'a Call, data: Record) -> BoxFuture<'a, Result<Record>> {
         Box::pin(async move {
             Self::assert_code(call, &data, None).await?;
@@ -132,7 +178,7 @@ impl Resource for NoerdLanguageResource {
 
     fn perform_update<'a>(&'a self, call: &'a Call, record: Record, data: Record) -> BoxFuture<'a, Result<Record>> {
         Box::pin(async move {
-            Self::assert_code(call, &data, record.get("id").and_then(Value::as_i64)).await?;
+            Self::assert_code(call, &data, Some(&record)).await?;
             let updated = gateway::update_row(call, &record, data).await?;
             Self::keep_one_default(call.tenant_id(), &updated).await?;
             Ok(updated)

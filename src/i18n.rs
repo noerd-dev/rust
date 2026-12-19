@@ -46,6 +46,20 @@ fn merged(locale: &str) -> Arc<Map<String, Value>> {
     merged
 }
 
+/// The locales the package $package and the project (`lang/*.json`) are translated into.
+pub fn locales(package: &str) -> Vec<String> {
+    let mut locales: Vec<String> = CATALOGUES.read().expect("translations").iter().filter(|(name, _, _)| *name == package).map(|(_, locale, _)| (*locale).to_owned()).collect();
+    for file in std::fs::read_dir("lang").into_iter().flatten().flatten() {
+        let path = file.path();
+        if path.extension().is_some_and(|extension| extension == "json")
+            && let Some(locale) = path.file_stem().and_then(|stem| stem.to_str())
+        {
+            locales.push(locale.to_owned());
+        }
+    }
+    locales
+}
+
 /// $key in $locale, the key itself without a translation.
 pub fn translate(locale: &str, key: &str) -> String {
     if locale == "en" || key.is_empty() {

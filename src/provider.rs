@@ -22,6 +22,8 @@ impl ServiceProvider for NoerdServiceProvider {
 
         crate::app_configs::loader::add_module_root(concat!(env!("CARGO_MANIFEST_DIR"), "/app-configs"));
         crate::i18n::add("noerd/noerd-php", "de", include_str!("../resources/lang/de.json"));
+        crate::i18n::add("noerd/noerd-php", "es", include_str!("../resources/lang/es.json"));
+        crate::i18n::add("noerd/noerd-php", "fr", include_str!("../resources/lang/fr.json"));
 
         crate::setup::register();
 

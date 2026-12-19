@@ -77,7 +77,7 @@ pub fn kinds() -> Vec<&'static str> {
     FOLDERS
         .iter()
         .map(|(_, kind)| *kind)
-        .chain(["navigation", "quick-menu", "dashboard-widgets"])
+        .chain(["navigation", "quick-menu"])
         .collect()
 }
 
@@ -88,7 +88,7 @@ pub fn kind_of(relative_path: &str) -> Option<&'static str> {
     let name = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
 
     if segments.is_empty() {
-        return ["quick-menu", "dashboard-widgets"].into_iter().find(|kind| *kind == name);
+        return (name == "quick-menu").then_some("quick-menu");
     }
     if segments.len() == 1 && name == "navigation" {
         return Some("navigation");

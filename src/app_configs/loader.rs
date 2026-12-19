@@ -194,7 +194,7 @@ pub fn navigation_blocks(app: &str) -> Option<Vec<Value>> {
     }
 }
 
-/// A YAML file at the root of the project's `app-configs` (`quick-menu.yml`, `dashboard-widgets.yml`).
+/// A YAML file at the root of the project's `app-configs` (`quick-menu.yml`).
 pub fn root_file(name: &str) -> Value {
     let path = host_root().join(format!("{name}.yml"));
 

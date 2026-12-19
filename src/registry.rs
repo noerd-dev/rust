@@ -44,7 +44,6 @@ struct Shell {
     quick_menu: Vec<Entry>,
     top_bar: Vec<Entry>,
     login: Vec<Entry>,
-    dashboard_widgets: Vec<Entry>,
     header_tools: Vec<Entry>,
     tenant_creation: Option<TenantCreation>,
 }
@@ -135,31 +134,6 @@ pub mod shell {
             }
         }
         shown
-    }
-
-    /// The props of the dashboard widget `element` (named in
-    /// `app-configs/dashboard-widgets.yml`).
-    pub fn dashboard_widget<F, Fut>(element: &str, apps: &[&str], callback: F)
-    where
-        F: Fn(Ctx) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<Option<Value>>> + Send + 'static,
-    {
-        let entry = Entry { key: element.to_owned(), props: props(callback), apps: apps.iter().map(|app| (*app).to_owned()).collect(), sort: 0 };
-        upsert(&mut SHELL.write().expect("shell registry").dashboard_widgets, entry);
-    }
-
-    /// The props of the widget `element`: `[]` for an element nobody
-    /// registered, `None` to leave it out.
-    pub async fn dashboard_widget_props(ctx: &Ctx, element: &str) -> laravel::Result<Option<Value>> {
-        let entry = SHELL.read().expect("shell registry").dashboard_widgets.iter().find(|entry| entry.key == element).cloned();
-        let Some(entry) = entry else {
-            return Ok(Some(Value::Array(Vec::new())));
-        };
-        if !entry.apps.is_empty() && !crate::shell::can_use_app(ctx, &entry.apps).await? {
-            return Ok(None);
-        }
-
-        Ok(guarded((entry.props)(ctx.clone()).await))
     }
 
     /// A tool of the header of a list or detail: the callback answers

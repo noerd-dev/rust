@@ -1,5 +1,5 @@
-//! What a new tenant starts with (PHP's tenant-created hook): the languages
-//! English and German, and the collection of countries.
+//! What a new tenant starts with (PHP's tenant-created hook): the language
+//! English and the collection of countries.
 
 use laravel::db::{self, col};
 use serde_json::{Value, json};
@@ -27,27 +27,25 @@ pub async fn ensure_defaults(tenant_id: i64) -> laravel::Result<()> {
     ensure_countries(tenant_id).await
 }
 
-/// English (the default) and German, while the tenant has no language.
+/// English, while the tenant has no language; further ones are added in Setup → Languages.
 pub async fn ensure_languages(tenant_id: i64) -> laravel::Result<()> {
     if db::table("noerd_languages").filter(col("tenant_id").eq(tenant_id)).exists().await? {
         return Ok(());
     }
 
-    for (code, name, is_default, sort) in [("en", "English", true, 0), ("de", "Deutsch", false, 1)] {
-        db::table("noerd_languages")
-            .insert(
-                db::Values::new()
-                    .set("tenant_id", tenant_id)
-                    .set("code", code)
-                    .set("name", name)
-                    .set("is_active", true)
-                    .set("is_default", is_default)
-                    .set("sort_order", sort)
-                    .set("created_at", laravel::now())
-                    .set("updated_at", laravel::now()),
-            )
-            .await?;
-    }
+    db::table("noerd_languages")
+        .insert(
+            db::Values::new()
+                .set("tenant_id", tenant_id)
+                .set("code", "en")
+                .set("name", "English")
+                .set("is_active", true)
+                .set("is_default", true)
+                .set("sort_order", 0)
+                .set("created_at", laravel::now())
+                .set("updated_at", laravel::now()),
+        )
+        .await?;
 
     Ok(())
 }

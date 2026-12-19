@@ -5,6 +5,7 @@
 //! the shell, a list, a detail. Lists and details are driven by the YAML app
 //! configs (`app-configs/{app}/…`).
 
+pub mod admin_languages;
 pub mod access;
 pub mod api;
 pub mod app_configs;
@@ -14,7 +15,6 @@ pub mod column_filter;
 pub mod config;
 pub mod custom_pages;
 pub mod counts;
-pub mod dashboard_widgets;
 pub mod ctx;
 pub mod dashboards;
 pub mod dialogs;

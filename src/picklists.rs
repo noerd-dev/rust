@@ -19,6 +19,7 @@ pub const ACTIVE_LANGUAGES: &str = "noerdActiveLanguages";
 pub const CURRENCIES: &str = "currencies";
 pub const FORMAT_LOCALES: &str = "formatLocales";
 pub const USER_LANGUAGES: &str = "userLanguages";
+pub const ADMIN_LANGUAGES: &str = crate::admin_languages::PICKLIST;
 
 /// The option of `noerdUserTenants` for an account without a tenant.
 pub const WITHOUT_TENANT: &str = "none";
@@ -310,6 +311,7 @@ fn builtins() -> IndexMap<String, Provider> {
     providers.insert(CURRENCIES.to_owned(), boxed(currencies));
     providers.insert(FORMAT_LOCALES.to_owned(), boxed(format_locales));
     providers.insert(USER_LANGUAGES.to_owned(), boxed(user_languages));
+    providers.insert(ADMIN_LANGUAGES.to_owned(), boxed(admin_languages));
     providers
 }
 
@@ -414,6 +416,10 @@ fn by_code(rows: &[Map<String, Value>]) -> Vec<Value> {
 async fn active_languages(call: PicklistCall) -> laravel::Result<Vec<Value>> {
     let options = by_code(&language_rows(call.ctx.tenant_id().unwrap_or_default(), "name").await?);
     Ok(if options.len() < 2 { Vec::new() } else { options })
+}
+
+async fn admin_languages(call: PicklistCall) -> laravel::Result<Vec<Value>> {
+    crate::admin_languages::options(call.ctx.tenant_id().unwrap_or_default()).await
 }
 
 /// The languages a person may choose, the default language without any (PHP `NoerdSettings::userLanguageOptions()`).
